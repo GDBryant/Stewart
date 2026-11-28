@@ -46,7 +46,7 @@ export type Outbound =
   | { type: "ready" };
 
 export interface ChannelSummary {
-  id: string; type: string; name?: string; enabled: boolean; baseUrl?: string; secretRef?: string;
+  id: string; type: string; enabled: boolean; baseUrl?: string; secretRef?: string;
   extraModels?: string[]; maxParallel?: number; modelCaps?: Record<string, unknown>;
   /** Business-policy override per rule; absent rule = inherit settings.security. */
   security?: { passwords?: boolean; privacy?: boolean };

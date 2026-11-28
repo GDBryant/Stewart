@@ -55,7 +55,6 @@ export function effectiveSecurity(global: Security, channel?: { security?: z.inf
 export const channelSchema = z.object({
   id: z.string().min(1),
   type: z.string().min(1), // openai-compatible | ollama | claude-cli | acp — open set via ChannelRegistry
-  name: z.string().optional(),
   enabled: z.boolean().default(true),
   baseUrl: z.string().optional(),
   secretRef: z.string().optional(),

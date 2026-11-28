@@ -2,10 +2,8 @@ version: 1
 items:
 - id: local-ollama
   type: ollama
-  name: Local Ollama
   enabled: true
   baseUrl: http://localhost:11434
 - id: Claude
   type: claude-cli
-  name: Claude
   enabled: true

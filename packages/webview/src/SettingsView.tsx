@@ -21,7 +21,6 @@ export { looksLikeKey };
 
 const CHANNEL_FIELDS: Field[] = [
   { key: "id", label: "id" },
-  { key: "name", label: "name" },
   { key: "type", label: "type", kind: "select", options: ["openai-compatible", "ollama", "claude-cli"] },
   { key: "enabled", label: "enabled", kind: "bool" },
   { key: "baseUrl", label: "baseUrl", placeholder: "http://localhost:11434" },
@@ -150,12 +149,11 @@ const TAB_VIEWS: Record<SettingsTab, (d: TabData) => ComponentChildren> = {
       confirmRemove={(i) => channelRemoveMessage(i.id, agents, roles)}
       renderExtra={(i) => (
         <>
-          {i.name && i.name !== i.id ? <span class="hint">{i.name}</span> : null}
           {!i.enabled ? <span class="badge">disabled</span> : null}
         </>
       )}
       renderDetails={(i, st) => <ChannelExtra item={i} store={st} />}
-      summarySkip={["enabled", "name"]}
+      summarySkip={["enabled"]}
       lead={(i) => <ChannelDot channel={i.id} title={`Channel colour ${channelColor(i.id)}`} />}
     />
   ),

@@ -129,10 +129,9 @@ describe("channel editor security", () => {
     expect(within(card("c1")).getByText("Inherit (off)")).toBeTruthy();
   });
 
-  it("marks disabled channels and shows a distinct name in the title", () => {
-    open("channels", reply({ channels: [{ id: "c1", name: "Mine", type: "ollama", enabled: false }] }));
+  it("marks disabled channels", () => {
+    open("channels", reply({ channels: [{ id: "c1", type: "ollama", enabled: false }] }));
     expect(within(card("c1")).getByText("disabled")).toBeTruthy();
-    expect(within(card("c1")).getByText("Mine")).toBeTruthy();
   });
 
   it("changing a rule saves only that channel's override", () => {

@@ -2,12 +2,10 @@ version: 1
 items:
 - id: local-ollama
   type: ollama
-  name: Local Ollama
   enabled: true
   baseUrl: http://localhost:11434
 - id: AI Factory
   type: openai-compatible
-  name: AI Factory
   enabled: true
   baseUrl: https://aifportal-staging-b4c5bcg3c4fjh5aa.southafricanorth-01.azurewebsites.net/api/proxy/v1
   secretRef: channel-AI Factory
@@ -15,5 +13,4 @@ items:
   maxParallel: 3
 - id: Claude
   type: claude-cli
-  name: Claude
   enabled: true
