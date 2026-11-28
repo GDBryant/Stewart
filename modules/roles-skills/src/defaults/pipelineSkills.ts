@@ -1,6 +1,6 @@
 import type { ShippedSkill } from "./shippedSkill.js";
 
-/** Shipped skills for the golden build pipeline (plan → interrogate → spec → build → investigate → review → document). See docs/GOLDEN_STEPS_ROLES_SKILLS.md. */
+/** Shipped skills for the golden build pipeline (plan → interrogate → spec → build → investigate → review → document). See docs/archived_v3/GOLDEN_STEPS_ROLES_SKILLS.md. */
 export const PIPELINE_SKILLS: ShippedSkill[] = [
   {
     id: "interview-me",

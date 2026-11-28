@@ -87,7 +87,7 @@ Deviation from the notes: log parsing instead of a per-id test resolver — 167 
 
 ## Harness efficiency measurements
 
-`node scripts/analyze-debug-log.mjs <debug-log> [--gap s] [--json]` (tests: `scripts/analyze-debug-log.test.mjs`) reports per run: requests, wall/model time, reasoning share of completion tokens, compactions (count, time, share), requests over the 32k window, repeat file reads. Runs split on a pause (default 900 s, `--gap`); approval waits make this approximate, so compare like with like (same task, same gap). Plan: `docs/HARNESS_EFFICIENCY_PLAN.md`; every step reports before/after with this script.
+`node scripts/analyze-debug-log.mjs <debug-log> [--gap s] [--json]` (tests: `scripts/analyze-debug-log.test.mjs`) reports per run: requests, wall/model time, reasoning share of completion tokens, compactions (count, time, share), requests over the 32k window, repeat file reads. Runs split on a pause (default 900 s, `--gap`); approval waits make this approximate, so compare like with like (same task, same gap). Plan: `docs/archived_v3/HARNESS_EFFICIENCY_PLAN.md`; every step reports before/after with this script.
 
 Baseline, `2026-11-25.log` (AIF `qwen3-8-27b`, 32k window, `effort: medium`), before any harness-efficiency step:
 

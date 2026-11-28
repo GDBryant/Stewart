@@ -24,12 +24,6 @@ Cross-IDE AI assistant (v2 rebuild): shared TS core, VS Code + JetBrains hosts, 
 
 Active plans:
 - ACP channel plan (proposed): `docs/ACP_CHANNEL_PLAN.md` — generic Agent Client Protocol channel/engine (`devin acp` first target); spike questions, file checklist, test plan.
-- Harness efficiency plan (built E1–E7, E7 re-probe not built; replay measurement pending): `docs/HARNESS_EFFICIENCY_PLAN.md` — reasoning control for openai-compatible channels, compaction fit/hysteresis, window-aware tool caps, re-read guard, exploration nudges, heavyAgent; from `docs/investigations/SLOW_RUNS_2026-11-25.md`; as-built in ARCHITECTURE_NOW §3j.
-- Harness efficiency plan 2 (built F1–F3, F4 not built): `docs/HARNESS_EFFICIENCY_PLAN_2.md` — from the 2026-11-26 health-check log: transient-error retry/first-token deadline (504 escalated straight to Claude), E2 reasoning field unset so inert, lead hand-batching instead of `health_report`.
-- Golden steps pipeline spec: `docs/GOLDEN_STEPS_SPEC.md` — pipeline mechanics: artifact contracts with provenance, checkpoints C0–C9 + human gates H1–H3, refactor-first health policy, loop tripwires, skill sources.
-- Golden steps, roles and skills: `docs/GOLDEN_STEPS_ROLES_SKILLS.md` — 12-step build pipeline mapped to 7 roles; Stewart binding (role lifecycle, lead resolution, degraded rosters); skills ship in `roles-skills` (`pipelineSkills.ts`).
-- Golden steps audit notes (2026-11-28): `docs/GOLDEN_STEPS_NOTES.md` — doc-vs-code audit of both golden docs: verified-built list, gaps (runner absent, provenance hole, compaction contract, invisible fallback lead), suggested priority; resolution section records what is now built (roster-aware skill, cleanups).
-- Mid-run guidance plan (proposed): `docs/MID_RUN_GUIDANCE_PLAN.md` — `Enter` steers the active run (`chat.steer`), `Ctrl+Enter` queues a follow-up turn.
 
 `docs/ai_docs/` — living as-built docs:
 - Architecture now: `docs/ai_docs/ARCHITECTURE_NOW.md` — living description of the code as built (modules, run paths, model facts, gaps). Always kept current.
@@ -58,6 +52,12 @@ Active plans:
 - Deep-thinking divert plan (implemented): `docs/archived_v3/DEEP_THINK_DIVERT_PLAN_2026-11-24.md` — end-to-end `effort`, capability-aware loop-guard divert, `settings.escalation`, wizard Deep thinking step; as-built in ARCHITECTURE_NOW §§3a/3b/5.
 - Native loop split plan (implemented): `docs/archived_v3/NATIVE_LOOP_SPLIT_PLAN.md` — `nativeLoop.ts` split into `nativeModel` / `nativeToolExec` / `nativeBudget` / orchestration; as-built in ARCHITECTURE_NOW §3.
 - Sidecar self-heal plan (implemented): `docs/archived_v3/SIDECAR_SELF_HEAL_PLAN_2026-11-25.md` — JetBrains "Sidecar not running": Node 22 resolve/download, `sidecar.ready` late bootstrap, `STEWART_NODE`; as-built in ARCHITECTURE_NOW §1.
+- Mid-run guidance plan (implemented): `docs/archived_v3/MID_RUN_GUIDANCE_PLAN.md` — `Enter` steers the active run (`chat.steer`), `Ctrl+Enter` queues a follow-up turn.
+- Harness efficiency plan (built E1–E7, E7 re-probe not built; replay measurement pending): `docs/archived_v3/HARNESS_EFFICIENCY_PLAN.md` — reasoning control for openai-compatible channels, compaction fit/hysteresis, window-aware tool caps, re-read guard, exploration nudges, heavyAgent; from `docs/investigations/SLOW_RUNS_2026-11-25.md`; as-built in ARCHITECTURE_NOW §3j.
+- Harness efficiency plan 2 (built F1–F3, F4 not built): `docs/archived_v3/HARNESS_EFFICIENCY_PLAN_2.md` — from the 2026-11-26 health-check log: transient-error retry/first-token deadline (504 escalated straight to Claude), E2 reasoning field unset so inert, lead hand-batching instead of `health_report`.
+- Golden steps pipeline spec: `docs/archived_v3/GOLDEN_STEPS_SPEC.md` — pipeline mechanics: artifact contracts with provenance, checkpoints C0–C9 + human gates H1–H3, refactor-first health policy, loop tripwires, skill sources.
+- Golden steps, roles and skills: `docs/archived_v3/GOLDEN_STEPS_ROLES_SKILLS.md` — 12-step build pipeline mapped to 7 roles; Stewart binding (role lifecycle, lead resolution, degraded rosters); skills ship in `roles-skills` (`pipelineSkills.ts`).
+- Golden steps audit notes (2026-11-28): `docs/archived_v3/GOLDEN_STEPS_NOTES.md` — doc-vs-code audit of both golden docs: verified-built list, gaps (runner absent, provenance hole, compaction contract, invisible fallback lead), suggested priority; resolution section records what is now built (roster-aware skill, cleanups).
 
 `docs/archived_v2/` — superseded or completed v2-era plans and builds:
 - Modular design: `docs/archived_v2/MODULAR_DESIGN.md` — layered modules (§3 as-built table), surfaces, health rules, enforcement, migration order (steps 0–8 done), §11 sketch-vs-build deviations.
