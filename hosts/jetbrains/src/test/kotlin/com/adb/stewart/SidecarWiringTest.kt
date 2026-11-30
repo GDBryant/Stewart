@@ -61,11 +61,11 @@ class SidecarWiringTest : BasePlatformTestCase() {
         }
         val notifs = LinkedBlockingQueue<String>()
         side.onNotification { m, p -> notifs.add("$m:$p") }
-        SidecarWiring.attach(ide, handler(), "p1", File("/tmp/u"), File("/tmp/p"), {}, debugLogDir = File("/tmp/ij-log/stewart/debug_logs"))
+        SidecarWiring.attach(ide, handler(), "p1", File("/tmp/u"), File("/tmp/p"), {}, debugLogDir = File("/tmp/ij-config/stewart/debug_logs/p1"))
         assertEquals("project.attach", seen.poll(5, TimeUnit.SECONDS))
         val all = mutableListOf<String>()
         while (true) all.add(notifs.poll(1, TimeUnit.SECONDS) ?: break)
-        assertTrue(all.any { it.startsWith("log.dir:") && it.contains("/tmp/ij-log/stewart/debug_logs") })
+        assertTrue(all.any { it.startsWith("log.dir:") && it.contains("/tmp/ij-config/stewart/debug_logs/p1") })
         ide.close(); side.close()
     }
 

@@ -196,7 +196,8 @@ export class VsCodeHost implements HostPort {
 
   readonly workspace: HostPort["workspace"] = {
     roots: async () => (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
-    stateDir: async () => this.context.globalStorageUri.fsPath,
+    /** Per-workspace storage: setup drafts, qualify/smoke scratch never mix between projects. */
+    stateDir: async () => this.context.workspaceStorageUri.fsPath,
     trusted: async () => vscode.workspace.isTrusted,
   };
 

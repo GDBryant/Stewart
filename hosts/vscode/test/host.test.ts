@@ -12,7 +12,8 @@ function hostAt(): VsCodeHost {
   vsc.workspace.workspaceFolders = [{ uri: vsc.Uri.file(root) }];
   const ctx = {
     secrets: { get: async () => undefined, store: async () => {}, delete: async () => {} },
-    globalStorageUri: { fsPath: join(root, ".st") },
+    globalStorageUri: { fsPath: join(root, ".st-global") },
+    workspaceStorageUri: { fsPath: join(root, ".st-workspace") },
   };
   return new VsCodeHost(ctx as never, new DiffContent());
 }
@@ -20,6 +21,13 @@ function hostAt(): VsCodeHost {
 beforeEach(() => {
   vsc.resetVscode();
   root = mkdtempSync(join(tmpdir(), "stewart-host-"));
+});
+
+describe("workspace.stateDir", () => {
+  it("is per-workspace storage, not shared globalStorage", async () => {
+    const h = hostAt();
+    expect(await h.workspace.stateDir()).toBe(join(root, ".st-workspace"));
+  });
 });
 
 describe("files.edit", () => {

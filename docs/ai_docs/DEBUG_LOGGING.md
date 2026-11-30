@@ -14,7 +14,7 @@ Adapters receive the logger via `ChannelDeps.debug` / `ClaudeDeps.debug`. Core b
 `retainDays` change (checked on attach and reload). Logging never throws and never breaks a call.
 
 Sidecar: `packages/sidecar/src/debugSink.ts` (`FileDebugSink`, `pruneDebugLogs`). The host announces the folder
-with a `log.dir` notification (JetBrains: `PathManager.getLogPath()/stewart/debug_logs`). Lines arriving before
+with a `log.dir` notification (JetBrains: `<PathManager.getConfigPath()>/stewart/debug_logs/<projectId>`). Lines arriving before
 `log.dir` are dropped. The sidecar never writes to stderr.
 
 Format: one line per record in `<dir>/yyyy-MM-dd.log` (UTC day, appended, mode `0600`, folder `0700`):
