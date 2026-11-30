@@ -1,340 +1,164 @@
-# Jira integration — investigation plan
+# Jira + Confluence integration — build plan
 
-Give Stewart read (later: limited write) access to Jira so the model can pull tickets,
-add comments, transition issues, etc. Two integration strategies are under
-consideration:
+Give Stewart read (later: limited write) access to **Jira** and **Confluence** so the model can:
+- pull Jira tickets and Confluence requirements/pages,
+- evaluate requirements against existing tickets,
+- build a plan, write a spec doc (in Confluence),
+- create / update Jira tickets from the spec,
+- mark tickets done as work completes,
+- mark the corresponding portions of Confluence documents as done.
 
-- **Option A — Native capability with browser SSO**: Stewart implements the Jira
-  REST API itself. Auth via a standard OAuth 2.0 / PKCE browser flow; tokens are
-  stored in the IDE's secret store.
-- **Option B — Delegate to the JetBrains built-in Jira plugin**: depend on
-  `com.intellij.modules.jira` (the Jira plugin ships bundled with IntelliJ),
-  call its services from our Kotlin host, and surface Jira operations to the
-  model through Stewart's `HostPort`.
+## Approach: Native capability with browser SSO
 
-Status: investigation, not built. No Jira code exists in the repo today
-(`grep -ri jira` → no matches).
+Stewart implements the Atlassian REST APIs directly. Auth via a standard OAuth 2.0 / PKCE browser flow; tokens are stored in the IDE's secret store. PAT (Personal Access Token) is supported as a simpler alternative and the fallback for headless/DC environments.
 
-## Why both options are plausible
-
-- Option A fits Stewart's existing architecture (a "tools" module + a browser
-  opener in each host) and works identically in VS Code and JetBrains.
-- Option B reuses Jira auth (and caching, issue picker, navigation) that JetBrains
-  already maintains. Zero OAuth work, zero token storage. But it is JetBrains-only
-  and couples us to a non-public API surface.
+This works identically in **VS Code** and **JetBrains** for **both** Jira and Confluence.
 
 ## Current state (verified in this repo)
 
-- **Tool system** — `modules/tools` registers tools with a spec, `requiresApproval`,
-  and an `ApprovalCategory` (e.g. `"MCP:<server>"`, `TRACKER`, `GIT` —
-  `TRACKER` is already anticipated as a category in
-  `modules/tools/src/types.ts`). Gated tools surface a `ToolPreview`
-  (`file` / `command` / `other`) to the webview for approve/deny
-  (`modules/permissions/src/preview.ts`). `ToolRegistry.registerProvider({ id,
-  tools })` is the open-ended extension point; provider-owned tools are wrapped
-  with the provider's category (`modules/tools/test/edgeCases.test.ts`).
-- **Host boundary** — `packages/core` `HostPort` (see `packages/core/dist/ports.d.ts`)
-  is the *only* host-specific surface core may touch: `secrets` (get/set/delete
-  by ref), files, proc, diff, diag, editor, workspace, log. VS Code implements
-  it with the `vscode` API (`hosts/vscode/src/host.ts`); JetBrains implements it
-  over stdio JSON-RPC to the Kotlin plugin
-  (`hosts/jetbrains/.../host/HostRequestHandler.kt`).
-- **Secrets** — JetBrains stores them in `PasswordSafe`
-  (`hosts/jetbrains/.../host/SecretStore.kt`, `CredentialAttributes`
-  `generateServiceName("Stewart", ref)`). VS Code uses `SecretStorage`. Core
-  caches secret values in memory for the session and persists through the host
-  (`packages/core/src/handlers/util.ts` — "key applied for this session but
-  could not be saved to the IDE secret store" on failure). So an OAuth token pair
-  fits the existing secret model without a new port.
-- **Browser opener** — no `openExternal`-style primitive exists on `HostPort`
-  today. VS Code has `vscode.env.openExternal`; JetBrains has
-  `BrowserUtil.browse`. Either is a trivial one-method port addition
-  (`browser: { open(url) }`).
-- **JetBrains plugin** — `hosts/jetbrains/src/main/resources/META-INF/plugin.xml`
-  depends on `com.intellij.modules.platform`, `com.intellij.modules.lang`,
-  `com.intellij.modules.jcef`. **It does not currently depend on
-  `com.intellij.modules.jira`.**
-- **Channels** — irrelevant to this feature (Jira is a tool, not a model channel).
-- **Docs gate** — `pnpm check:docs` enforces the module table in
-  `docs/ai_docs/ARCHITECTURE_NOW.md`; any new module or host-port change must
-  update that file in the same commit.
+- **Tool system** — `modules/tools` registers tools with a spec, `requiresApproval`, and an `ApprovalCategory` (e.g. `"MCP:<server>"`, `TRACKER`, `GIT` — `TRACKER` is already anticipated in `modules/tools/src/types.ts`). Gated tools surface a `ToolPreview` (`file` / `command` / `other`) to the webview for approve/deny (`modules/permissions/src/preview.ts`). `ToolRegistry.registerProvider({ id, tools })` is the open-ended extension point; provider-owned tools are wrapped with the provider's category (`modules/tools/test/edgeCases.test.ts`).
+- **Host boundary** — `packages/core` `HostPort` is the *only* host-specific surface core may touch: `secrets` (get/set/delete by ref), files, proc, diff, diag, editor, workspace, log. VS Code implements it with the `vscode` API (`hosts/vscode/src/host.ts`); JetBrains implements it over stdio JSON-RPC to the Kotlin plugin (`hosts/jetbrains/.../host/HostRequestHandler.kt`).
+- **Secrets** — JetBrains stores them in `PasswordSafe` (`hosts/jetbrains/.../host/SecretStore.kt`, `CredentialAttributes` `generateServiceName("Stewart", ref)`). VS Code uses `SecretStorage`. Core caches secret values in memory for the session and persists through the host (`packages/core/src/handlers/util.ts` — "key applied for this session but could not be saved to the IDE secret store" on failure). So an OAuth token pair fits the existing secret model without a new port.
+- **Browser opener** — no `openExternal`-style primitive exists on `HostPort` today. VS Code has `vscode.env.openExternal`; JetBrains has `BrowserUtil.browse`. Either is a trivial one-method port addition (`browser: { open(url) }`).
+- **Channels** — irrelevant to this feature (Jira/Confluence are tools, not model channels).
+- **Docs gate** — `pnpm check:docs` enforces the module table in `docs/ai_docs/ARCHITECTURE_NOW.md`; any new module or host-port change must update that file in the same commit.
 
-## Option A — Native capability (SSO via browser)
+---
 
-### Auth shape
+## Auth shape (shared Jira + Confluence)
 
-Jira Cloud supports two first-party auth paths; self-hosted/DC supports a third:
+Atlassian Cloud supports two first-party auth paths; self-hosted/DC supports a third:
 
-1. **Atlassian OAuth 2.0 (PKCE)** — the official path for third-party apps
-   (developer.atlassian.com → Create app → OAuth 2.0 scopes, e.g.
-   `read:jira-work:offline`, `write:jira-work:offline`, `read:jira-user`). PKCE
-   flow:
-   1. Core generates `code_verifier` + `code_challenge`, builds an `authorize`
-      URL with a **localhost loopback redirect**
-      (`http://127.0.0.1:<port>/callback`).
-   2. Host opens the URL in the default browser (`vscode.env.openExternal` /
-      `BrowserUtil.browse`).
-   3. A one-shot local HTTP listener (in the sidecar — Node `http` server bound
-      to 127.0.0.1 on an ephemeral port, 5-min timeout) receives the `code`.
-      Loopback works in both hosts; no custom URL scheme, no JCEF round-trip.
-   4. Core exchanges `code` + `verifier` for `access_token` + `refresh_token`;
-      stores both in the host secret store under refs like
-      `jira:cloud:acme:accessToken` / `...:refreshToken` (per-site keying).
-   5. `access_token` expiry: silently refresh via the token endpoint (offline
-      access); on refresh failure, re-run the browser flow.
-2. **Atlassian Personal Access Token** — user-created in the Atlassian account
-   console. No browser flow at all: the user pastes the token into a settings
-   prompt (existing "secret" prompt pattern from the channel setup wizard),
-   stored in the secret store. **Recommended v1 shortcut**: ~90% of the user
-   value with ~10% of the code, and doubles as the fallback when the browser
-   flow can't complete (headless, no display).
-3. **Jira DC / Server** — modern DC supports PATs (`Authorization: Bearer`).
-   OAuth for older Server requires a registered OAuth consumer (client
-   credentials) — not SSO-friendly; treat DC/Server as PAT-only in v1.
+1. **Atlassian OAuth 2.0 (PKCE)** — the official path for third-party apps (developer.atlassian.com → Create app → OAuth 2.0 scopes). **Single app, single flow, two scope sets:**
+   - Jira: `read:jira-work:offline`, `write:jira-work:offline`, `read:jira-user`
+   - Confluence: `read:confluence-space.summary:offline`, `read:confluence-content.all:offline`, `write:confluence-content:offline`, `read:confluence-user`
+   PKCE flow:
+   1. Core generates `code_verifier` + `code_challenge`, builds an `authorize` URL with a **localhost loopback redirect** (`http://127.0.0.1:<port>/callback`).
+   2. Host opens the URL in the default browser (`vscode.env.openExternal` / `BrowserUtil.browse`).
+   3. A one-shot local HTTP listener (in the sidecar — Node `http` server bound to 127.0.0.1 on an ephemeral port, 5-min timeout) receives the `code`. Loopback works in both hosts; no custom URL scheme, no JCEF round-trip.
+   4. Core exchanges `code` + `verifier` for `access_token` + `refresh_token`; stores both in the host secret store under refs like `atlassian:cloud:acme:accessToken` / `...:refreshToken` (per-site keying, shared by Jira + Confluence tools).
+   5. `access_token` expiry: silently refresh via the token endpoint (offline access); on refresh failure, re-run the browser flow.
 
-### Tool surface
+2. **Atlassian Personal Access Token** — user-created in the Atlassian account console. No browser flow at all: the user pastes the token into a settings prompt (existing "secret" prompt pattern from the channel setup wizard), stored in the secret store. **Recommended v1 shortcut**: ~90% of the user value with ~10% of the code, and doubles as the fallback when the browser flow can't complete (headless, no display).
 
-New `modules/jira/` (created with `scripts/new-module.mjs jira`):
+3. **Jira DC / Server & Confluence DC / Server** — modern DC supports PATs (`Authorization: Bearer`). OAuth for older Server requires a registered OAuth consumer (client credentials) — not SSO-friendly; treat DC/Server as PAT-only in v1.
 
+---
+
+## Tool surface (Jira + Confluence)
+
+New `modules/atlassian/` (created with `scripts/new-module.mjs atlassian`):
+
+### Jira tools (category: `TRACKER`)
 - `jira.search` — JQL query → issues (title, key, status, assignee, URL).
 - `jira.get` — issue key → detail + recent comments.
 - `jira.comments` — read comment history.
-- v2 (gated, approval category `TRACKER`): `jira.comment`, `jira.transition`,
-  `jira.assign`.
-- Provider registered via `ToolRegistry.registerProvider`; write tools get
-  `requiresApproval: true` with `preview: { kind: "other", category: "TRACKER" }`
-  so the webview approval card already knows how to render them.
-- Site config (baseUrl + token ref) in `modules/config`; token resolved lazily
-  from the secret store at call time.
+- v2 (gated, approval category `TRACKER`): `jira.comment`, `jira.transition`, `jira.assign`, `jira.create`, `jira.update`.
+- v3 (plan-driven): `jira.planFromSpec` — given a Confluence spec page (or markdown), propose a set of Jira tickets with titles, descriptions, acceptance criteria, story points, links; present as preview for approval; on approve, create them.
 
-### Host wiring
+### Confluence tools (category: `CONTENT` — new category alongside `TRACKER`)
+- `confluence.search` — CQL query → pages/blogposts (title, space, URL, excerpt).
+- `confluence.get` — page ID → full content (storage format or markdown), metadata (version, ancestors, labels).
+- `confluence.getByTitle` — space + title → page (for "find the requirements page").
+- `confluence.children` — page ID → descendant pages (tree walk for spec hierarchies).
+- `confluence.labels` — read labels on a page (used to mark "done" sections).
+- v2 (gated, approval category `CONTENT`): `confluence.createPage`, `confluence.updatePage`, `confluence.addLabel`, `confluence.removeLabel`, `confluence.addComment`.
+- v3 (plan-driven): `confluence.writeSpec` — given a plan/markdown, create or update a spec page with structured sections, each labeled for traceability (e.g., `stewart:ticket:ABC-123`).
+- v3: `confluence.markDone` — given a page ID and a section anchor (or label), mark that portion as done (add `done` label, strike-through, or append a status macro).
 
-- Add `HostPort.browser: { open(url: string): Promise<void> }` — one-line
-  implementation per host.
-- Loopback token listener lives in the sidecar (Node), not the Kotlin/VS Code
-  host — no new host code needed for Option A beyond `browser.open`.
+### Shared auth tools (category: `SETUP`)
+- `atlassian.connect` — wizard step: pick Cloud site → browser SSO or paste PAT.
+- `atlassian.disconnect` — revoke tokens, clear config.
+- `atlassian.test` — verify auth + list accessible Jira projects / Confluence spaces.
 
-### Effort estimate
+Provider registered via `ToolRegistry.registerProvider`; write tools get `requiresApproval: true` with `preview: { kind: "other", category: "TRACKER" | "CONTENT" }` so the webview approval card already knows how to render them. Site config (baseUrl + token ref) in `modules/config`; token resolved lazily from the secret store at call time.
 
-- v1 (PAT + Cloud API, reads only): ~6–9 files — client/auth/tools + tests,
-  config schema fields, `core.ts` registration, docs. ≈ 2–3 focused days.
-- Full OAuth PKCE flow + refresh + loopback listener: ≈ +2 days.
+---
 
-## Option B — JetBrains Jira plugin as the backend
+## Host wiring
 
-### Feasibility (must verify in Phase 1)
+- Add `HostPort.browser: { open(url: string): Promise<void> }` — one-line implementation per host.
+- Loopback token listener lives in the sidecar (Node), not the Kotlin/VS Code host — no new host code needed beyond `browser.open`.
 
-- `com.intellij.modules.jira` is a **bundled** platform module — the plugin can
-  declare `<depends config-file="...">com.intellij.modules.jira</depends>` as an
-  *optional* depends so Stewart still loads where Jira is disabled. Same
-  mechanism as other platform modules.
-- **The Jira plugin's API is not a public/stable API.** What it exposes:
-  - Services like `JiraConnectorFactory`, `JiraIntegrationSettings`,
-    `JiraServerConfiguration`, and the Jira tool-window/navigator components —
-    most marked `@ApiStatus.Internal`.
-  - The credential/token itself is **not** exposed through a documented API.
-    Raw REST access with the plugin's session would mean reaching into internal
-    HTTP clients — fragile.
-  - **Likely shape**: we can (a) read configured Jira servers/projects from
-    settings services, (b) read *already-cached* issues from the navigator's
-    local cache, (c) ask the navigator to open an issue in the UI. We probably
-    **cannot** reliably do arbitrary REST reads (JQL search, fetch an unseen
-    issue). This is the central risk of Option B.
-- **VS Code has no equivalent** — Option B is JetBrains-only by construction.
-  VS Code users would need Option A (or a PAT) regardless.
+---
 
-### Tool surface
+## Effort estimate
 
-- `HostPort.jira` (new optional port; VS Code returns `unsupported`):
-  `servers()`, `search(jql)`, `get(issueKey)`, `openInNavigator(issueKey)`.
-- Kotlin side: `HostRequestHandler` gains `jira.*` methods calling the Jira
-  plugin services on the EDT. Tools in `modules/jira` call the port; when it is
-  absent, the corresponding tool registrations are skipped (clean degradation).
-- Auth UX: user configures Jira in JetBrains' own Jira settings (SSO there is
-  already handled — SAML/OIDC via the IDE's webview); Stewart inherits whatever
-  the user is logged into. Zero token handling on our side.
+- v1 (PAT + Cloud APIs, reads only): ~10–14 files — shared auth/client + Jira tools + Confluence tools + tests, config schema fields, `core.ts` registration, docs. ≈ **3–4 focused days**.
+- Full OAuth PKCE flow + refresh + loopback listener: ≈ **+2 days** (shared by both).
+- Write operations (gated): ≈ **+2 days** (Jira create/transition, Confluence create/update/label).
+- Plan-driven tools (`jira.planFromSpec`, `confluence.writeSpec`, `confluence.markDone`): ≈ **+3 days** (prompt engineering, preview/approval flow, label-based traceability).
 
-### Effort estimate
-
-- ~8–12 files: plugin.xml optional depends, a Kotlin wrapper service,
-  `HostRequestHandler` cases, `HostPort.jira` port + VS Code stub,
-  `modules/jira` tool provider, Kotlin + TS tests.
-- **But** the dominant cost is unknown: if the plugin API can't answer
-  "search this JQL" or "read this issue I haven't opened", Option B collapses
-  to a "jump to issue in Jira panel" convenience feature, not a real
-  integration. Gate the whole option behind the Phase 1 spike.
-
-## Comparison
-
-| Dimension | A — Native + browser SSO | B — JetBrains Jira plugin |
-|---|---|---|
-| **Works in VS Code** | ✅ Identical | ❌ JetBrains only |
-| **Auth effort** | High (OAuth PKCE + loopback + refresh) — or **low** (PAT in v1) | Zero (reuse IDE Jira login) |
-| **Token storage** | Reuse `HostPort.secrets` (PasswordSafe / SecretStorage) — already fits | None on our side |
-| **API coverage** | Full REST API: any JQL, any issue, comments, transitions | Unknown — plugin API is internal; likely cached-reads + open-in-UI only |
-| **Jira DC / Server** | PAT works (modern DC); older Server PAT-only | Works if the bundled plugin supports it (it does) |
-| **Versioning risk** | Atlassian REST API is public and stable | High — plugin internals change between IDE releases; no support contract |
-| **Security surface** | We handle tokens: scope minimization, loopback-only listener, refresh rotation — more code to review | Tokens never touch us; smaller surface. But we inherit whatever the plugin caches |
-| **First-use UX** | Wizard step: pick site → browser popup → done (OAuth) or paste token (PAT); consistent across hosts | "Open IntelliJ Jira settings and log in" — relies on the user knowing where that is; not offerable in VS Code |
-| **Offline / headless** | PAT works fully headless; OAuth needs a browser once | Works (plugin is local) |
-| **Feature parity** | We pick the surface (search/get/comment/transition) | Limited to whatever the plugin's services expose |
-| **Maintenance** | One implementation, shared by both hosts | Kotlin-only; must re-verify on every supported IDE line (`docs/ai_docs/COMPATIBILITY.md`) |
-| **New dependency** | None (Node `http` for loopback) | Optional `<depends>` on `com.intellij.modules.jira` |
-| **Estimated cost (v1, reads-only)** | ~2–3 days (PAT) / +2 days (OAuth) | ~3–5 days + unresolved feasibility risk |
-
-### Pros / cons, summarized
-
-**Option A**
-- Pros: cross-host; full API; reuses existing `HostPort.secrets` and approval
-  categories (`TRACKER` already anticipated); PAT path is cheap and
-  headless-safe; no third-party API drift; we own the UX.
-- Cons: we own the OAuth token lifecycle (PKCE, refresh, revocation,
-  multi-site keying); more new code to review; browser popup on first run;
-  Jira Server (non-DC) OAuth is awkward → PAT-only there.
-
-**Option B**
-- Pros: zero auth code; user's existing IDE Jira session (incl. SAML SSO) is
-  inherited; no tokens in our storage; can "open in Jira navigator" for nice UX.
-- Cons: JetBrains only — VS Code still needs Option A or PAT; depends on
-  undocumented plugin internals with no stability guarantee; capability ceiling
-  likely low (cached reads + navigation, not arbitrary JQL); every supported
-  IDE version in the compatibility matrix must be re-tested; a plugin update
-  can silently break us with no release note.
-
-### Hybrid (recommended direction)
-
-Build **Option A as the spine** — it is the only path that serves both hosts and
-can grow to write operations. Ship in this order:
-
-1. **A-PAT first** (v1): PAT/Cloud read tools (`jira.search`, `jira.get`,
-   `jira.comments`). ~2–3 days.
-2. **A-OAuth second** (v2): PKCE browser flow + refresh for Cloud; PAT remains
-   the documented fallback and the DC path.
-3. **B as a thin convenience** (optional, later): if the Phase 1 spike shows
-   the Jira plugin API can do more than open-in-navigator, add `HostPort.jira`
-   *only* for what it uniquely does well (open issue in the IDE's Jira panel).
-   Do **not** route reads through it.
+---
 
 ## Investigation plan (ordered, each with exit criteria)
 
 ### Phase 0 — Scope and threat model (0.5 day)
 
-- Confirm with the user: Cloud or DC or both? Reads-only v1, or do we need
-  comment/transition on day one? Is VS Code parity required, or is
-  JetBrains-first acceptable (this is the single question that most changes the
-  answer)?
+- Confirm with the user: Cloud or DC or both? Reads-only v1, or do we need write ops on day one? Is VS Code parity required, or is JetBrains-first acceptable? **Is Confluence in scope for v1?** (this plan assumes yes — same auth, parallel tool set).
 - Deliverable: 5-line scoping note appended here.
 
-### Phase 1 — Option B feasibility spike (1–2 days, **parallel with Phase 2**)
+### Phase 1 — PAT build (3–4 days)
 
-Goal: answer "what can we actually call?" before anything more is written.
-
-1. Scratch branch: add optional `<depends>com.intellij.modules.jira</depends>`
-   to `hosts/jetbrains/src/main/resources/META-INF/plugin.xml`.
-2. Throwaway `JiraProbe.kt` action that, on a logged-in IDE:
-   - enumerates configured Jira servers (settings services),
-   - attempts a **live** read of one issue key via any service that exposes
-     issue fetching (not just the navigator cache),
-   - attempts a JQL search,
-   - logs the exact class/method names and whether they are
-     `@ApiStatus.Internal`.
-3. Repeat on the two oldest IDE lines in `docs/ai_docs/COMPATIBILITY.md`.
-4. Deliverable: spike report — table of `{capability, API used, public-ness,
-   works-on-oldest-IDE}`. Exit criteria: we can say, with evidence, which of
-   {list servers, read cached issue, read arbitrary issue, JQL search, open in
-   navigator} are viable. If "read arbitrary issue" + "JQL search" are both
-   ❌, Option B is demoted to open-in-navigator-only.
-
-### Phase 2 — Option A PAT build (2–3 days; independent of Phase 1)
-
-1. `modules/config`: per-workspace `jira` config block `{ baseUrl, patRef }`.
-2. `modules/jira/`:
+1. `modules/config`: per-workspace `atlassian` config block `{ jiraBaseUrl, confluenceBaseUrl, patRef }` (single PAT works for both if scopes permit; or separate refs).
+2. `modules/atlassian/`:
+   - `auth.ts` — resolve PAT from `ctx.host.secrets.get(patRef)`; shared `atlassian.connect` / `atlassian.disconnect` / `atlassian.test` host requests reusing the existing secret prompt flow.
    - `client.ts` — thin REST wrapper over the existing `Fetcher`:
-     `search(jql)`, `get(key)`, `comments(key)`; 401 → auth error, 403 → scope
-     hint, rate-limit via `Retry-After` (same pattern as `ChannelError.retryAfterMs`).
-   - `auth.ts` — resolve PAT from `ctx.host.secrets.get(patRef)`;
-     `jira.connect` / `jira.disconnect` / `jira.test` host requests reusing the
-     existing secret prompt flow.
-   - `tools.ts` — `ToolProvider` with the three read tools; `category:
-     "TRACKER"`. Reads default to non-gated (read-only, like `GetProblems`);
-     revisit if ticket text can contain PII we don't want auto-loaded.
-3. `packages/core/src/core.ts`: register the provider; gate on configured site.
+     - Jira: `search(jql)`, `get(key)`, `comments(key)`; 401 → auth error, 403 → scope hint, rate-limit via `Retry-After` (same pattern as `ChannelError.retryAfterMs`).
+     - Confluence: `search(cql)`, `get(pageId)`, `getByTitle(space, title)`, `children(pageId)`, `labels(pageId)`; same error handling.
+   - `tools.ts` — `ToolProvider` with all read tools; Jira tools `category: "TRACKER"`, Confluence tools `category: "CONTENT"` (new). Reads default to non-gated (read-only); revisit if ticket/page text can contain PII we don't want auto-loaded.
+3. `packages/core/src/core.ts`: register the provider; gate on configured site(s).
    No `HostPort` change needed for PAT.
-4. Tests: `modules/jira/test/*.test.ts` with a fake Fetcher (positive +
-   negative, ≥90% line / ≥80% branch per repo rules) — 401, 403, 429,
-   malformed JQL, empty result, oversized page.
-5. Docs: new row in `docs/ai_docs/ARCHITECTURE_NOW.md` module table
-   (`check:docs`), a short `docs/ai_docs/JIRA.md`, `PROGRESS.md` entry.
-6. Exit criteria: in a real Cloud site with a PAT, a chat turn runs
-   `jira.search` on a live JQL and renders results; identical code path in
-   VS Code and JetBrains.
+4. Tests: `modules/atlassian/test/*.test.ts` with a fake Fetcher (positive + negative, ≥90% line / ≥80% branch per repo rules) — 401, 403, 429, malformed JQL/CQL, empty result, oversized page, pagination.
+5. Docs: new row in `docs/ai_docs/ARCHITECTURE_NOW.md` module table (`check:docs`), a short `docs/ai_docs/ATLASSIAN.md`, `PROGRESS.md` entry.
+6. Exit criteria: in a real Cloud site with a PAT, a chat turn runs `jira.search` and `confluence.search` on live queries and renders results; identical code path in VS Code and JetBrains.
 
-### Phase 3 — Option A OAuth PKCE (2 days, after Phase 2)
+### Phase 2 — OAuth PKCE (2 days, after Phase 1)
 
-1. `HostPort.browser: { open(url) }` — implement in `hosts/vscode/src/host.ts`
-   (`vscode.env.openExternal`) and the JetBrains `HostRequestHandler`
-   (`BrowserUtil.browse`).
-2. `modules/jira/src/oauth.ts`: PKCE generation, authorize-URL builder,
-   token exchange, refresh. Loopback listener in the **sidecar**
-   (`packages/sidecar`) — one-shot 127.0.0.1 HTTP server, ephemeral port,
-   5-minute self-kill, single-use. Never listens on 0.0.0.0.
-3. Secret refs: `jira:<host>:accessToken`, `jira:<host>:refreshToken`
-   (expiry kept in memory).
-4. Wizard integration: "Connect Jira" step offering "Browser sign-in" and
-   "Paste token" (the latter = Phase 2 path).
-5. Tests: unit tests with fake timers for expiry/refresh; integration test
-   against a mock token endpoint.
-6. Exit criteria: full Cloud OAuth round-trip in both hosts; refresh happens
-   silently in tests; killing the IDE mid-flow leaves no dangling listener.
+1. `HostPort.browser: { open(url) }` — implement in `hosts/vscode/src/host.ts` (`vscode.env.openExternal`) and the JetBrains `HostRequestHandler` (`BrowserUtil.browse`).
+2. `modules/atlassian/src/oauth.ts`: PKCE generation, authorize-URL builder (scopes for both Jira + Confluence), token exchange, refresh. Loopback listener in the **sidecar** (`packages/sidecar`) — one-shot 127.0.0.1 HTTP server, ephemeral port, 5-minute self-kill, single-use. Never listens on 0.0.0.0.
+3. Secret refs: `atlassian:<host>:accessToken`, `atlassian:<host>:refreshToken` (expiry kept in memory).
+4. Wizard integration: "Connect Atlassian" step offering "Browser sign-in" and "Paste token" (the latter = Phase 1 path).
+5. Tests: unit tests with fake timers for expiry/refresh; integration test against a mock token endpoint.
+6. Exit criteria: full Cloud OAuth round-trip in both hosts; refresh happens silently in tests; killing the IDE mid-flow leaves no dangling listener.
 
-### Phase 4 — Write operations (later, gated)
+### Phase 3 — Write operations (gated, after Phase 2)
 
-- `jira.comment`, `jira.transition`, `jira.assign` — `requiresApproval: true`,
-  `category: "TRACKER"`, rich preview (issue key + proposed change).
-- Requires `write:jira-work` OAuth scope or a write-permission PAT.
+- Jira: `jira.comment`, `jira.transition`, `jira.assign`, `jira.create`, `jira.update` — `requiresApproval: true`, `category: "TRACKER"`, rich preview (issue key + proposed change).
+- Confluence: `confluence.createPage`, `confluence.updatePage`, `confluence.addLabel`, `confluence.removeLabel`, `confluence.addComment` — `requiresApproval: true`, `category: "CONTENT"`, preview shows diff or label changes.
+- Requires `write:jira-work` / `write:confluence-content` OAuth scopes or write-permission PATs.
 
-### Phase 5 (optional) — Option B convenience, only if Phase 1 clears the bar
+### Phase 4 — Plan-driven loop (after Phase 3)
 
-- `HostPort.jira` (optional port; VS Code returns `unsupported`):
-  `openInNavigator(issueKey)` and, if Phase 1 proved it, cached `read(key)`.
-  Tool: `jira.open` — "open this issue in the IDE's Jira panel".
-- Re-test on each IDE line added to `docs/ai_docs/COMPATIBILITY.md`.
+- `jira.planFromSpec` — given a Confluence spec page (or markdown), propose a set of Jira tickets with titles, descriptions, acceptance criteria, story points, links; present as preview for approval; on approve, create them with labels linking back to the spec page/anchors (e.g., `stewart:spec:PAGE-ID#section`).
+- `confluence.writeSpec` — given a plan/markdown, create or update a spec page with structured sections, each labeled for traceability (e.g., `stewart:ticket:ABC-123`).
+- `confluence.markDone` — given a page ID and a section anchor (or label), mark that portion as done (add `done` label, strike-through, or append a status macro). Called automatically when a linked Jira ticket transitions to Done (webhook or poll), or manually via tool.
+- Traceability: each Jira ticket created from spec gets a label `stewart:spec:<pageId>#<anchor>`; each spec section gets `stewart:ticket:<issueKey>`. Bidirectional links rendered in both tools' previews.
+
+---
 
 ## Risks and mitigations
 
-- **Jira plugin API drift (B)** — soft depends, runtime feature detection,
-  compatibility-matrix CI job; any internal-API usage is explicit tech debt
-  with a review note.
-- **OAuth loopback on corporate networks (A)** — PAT fallback is the escape
-  hatch; document it in the wizard.
-- **Token leak (A)** — tokens only in `HostPort.secrets` (PasswordSafe /
-  SecretStorage); redacted in debug logs per `docs/ai_docs/DEBUG_LOGGING.md`;
-  loopback binds 127.0.0.1 only, single-use, short TTL.
-- **PII in tool results (A)** — `jira.search` returns title + key + status by
-  default; full description/comment text behind a `verbose` opt-in arg.
-- **Scope creep (both)** — v1 is reads-only. Write ops are Phase 4, only after
-  reads prove out in real use.
+- **OAuth loopback on corporate networks** — PAT fallback is the escape hatch; document it in the wizard.
+- **Token leak** — tokens only in `HostPort.secrets` (PasswordSafe / SecretStorage); redacted in debug logs per `docs/ai_docs/DEBUG_LOGGING.md`; loopback binds 127.0.0.1 only, single-use, short TTL.
+- **PII in tool results** — `jira.search` / `confluence.search` return title + key/status + URL by default; full description/comment/page content behind a `verbose` opt-in arg.
+- **Confluence storage format** — Atlassian uses a proprietary storage format (XHTML-like). Tools return markdown (via a small converter) for model consumption; writes accept markdown and convert to storage format. Converter is a pure function, well-tested.
+- **Scope creep** — v1 is reads-only for both products. Write ops are Phase 3, plan-driven loop is Phase 4, only after reads prove out in real use.
 
-## Decision rule
-
-After Phase 1 + Phase 2 land:
-
-- Phase 1 shows the Jira plugin API supports arbitrary reads → keep Option B in
-  the roadmap as Phase 5 convenience; Option A remains the spine.
-- Phase 1 shows it doesn't → Option B is retired (or reduced to a one-line
-  "open in Jira" action); Option A carries everything.
-- Phase 0 says "JetBrains-only is fine, VS Code later" → Option B rises, but
-  A-PAT is still the smaller v1 and gives VS Code parity for free later.
+---
 
 ## Files this plan will touch (when built)
 
-- `modules/config/src/schema.ts` — `jira` config block.
-- `modules/jira/` — new module (`scripts/new-module.mjs jira`), registered in
-  `scripts/layers.json` (layer 4, alongside `tools`).
-- `packages/core/src/core.ts` — provider registration.
-- `packages/core` ports — `browser.open` (Phase 3), optional `jira` (Phase 5).
-- `hosts/vscode/src/host.ts`, `hosts/jetbrains/.../host/HostRequestHandler.kt` —
-  port implementations.
-- `hosts/jetbrains/src/main/resources/META-INF/plugin.xml` — optional Jira
-  depends (Phase 1/5 only).
-- `docs/ai_docs/ARCHITECTURE_NOW.md`, `PROGRESS.md`, new `JIRA.md`.
+- `modules/config/src/schema.ts` — `atlassian` config block (`jiraBaseUrl`, `confluenceBaseUrl`, `patRef`).
+- `modules/atlassian/` — new module (`scripts/new-module.mjs atlassian`), registered in `scripts/layers.json`, with `README.md`.
+  - `src/auth.ts`, `src/client.ts`, `src/oauth.ts`, `src/tools.ts`, `src/markdown.ts` (storage format ↔ markdown), `index.ts`.
+  - `test/*.test.ts`.
+- `packages/core/src/core.ts` — register provider.
+- `packages/core/src/ports.ts` — add `browser: { open(url: string): Promise<void> }` to `HostPort`.
+- `hosts/vscode/src/host.ts` — implement `browser.open` via `vscode.env.openExternal`.
+- `hosts/jetbrains/.../host/HostRequestHandler.kt` — implement `browser.open` via `BrowserUtil.browse`.
+- `packages/sidecar/src/oauth-listener.ts` — loopback HTTP server (Phase 2).
+- `docs/ai_docs/ARCHITECTURE_NOW.md` — module table row + `HostPort` change (`check:docs`).
+- `docs/ai_docs/ATLASSIAN.md` — new doc (auth, tool reference, traceability labels).
+- `docs/ai_docs/PROGRESS.md` — milestone entries.
+- `scripts/layers.json` — add `atlassian` module.

@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { HostPort } from "@stewart/kernel";
 import { checkCommands } from "./commandChecks.js";
 import type { Check, CheckInput, CheckResult, Evidence, RunCheckArgs, WriteRecord } from "./checkTypes.js";
@@ -20,20 +21,33 @@ export function declaredCheck(declared?: { command?: string[]; files?: string[] 
   return { files: declared?.files ?? [], commands: declared?.command ? [declared.command] : undefined };
 }
 
+/** Dedupe key for write records: backslashes normalized and paths under the project root made relative, so
+ * an absolute and a relative spelling of the same file share one key; other paths keep their normalized form. */
+function writeKey(p: string, cwd: string): string {
+  const clean = p.replace(/\\/g, "/");
+  const root = cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!root || root === "." || !path.posix.isAbsolute(clean)) return clean;
+  const abs = path.posix.normalize(clean);
+  if (abs === root) return ".";
+  return abs.startsWith(`${root}/`) ? abs.slice(root.length + 1) : abs;
+}
+
 /**
  * WriteRecord paths whose last record failed and that the tracker does not report as changed — a failure that
  * was then fixed by another write or a shell edit is not a failure (when the diff is unknown, it is), and
- * neither is a mistyped path that does not exist once a later write record succeeded.
+ * neither is a mistyped path that does not exist once a later write record succeeded. Different spellings of
+ * the same file (absolute vs relative, backslash vs slash) dedupe to one record via `writeKey`.
  */
-async function failedWrites(input: CheckInput, host: Pick<HostPort, "files">): Promise<WriteRecord[]> {
+async function failedWrites(input: CheckInput, host: Pick<HostPort, "files">, cwd: string): Promise<WriteRecord[]> {
+  const key = (p: string) => writeKey(p, cwd);
   const last = new Map<string, WriteRecord>();
-  for (const w of input.writes) last.set(w.path, w);
-  const changed = new Set(input.changed ?? []);
+  for (const w of input.writes) last.set(key(w.path), w);
+  const changed = new Set((input.changed ?? []).map(key));
   const out: WriteRecord[] = [];
   for (const w of last.values()) {
-    if (w.ok || changed.has(w.path)) continue;
+    if (w.ok || changed.has(key(w.path))) continue;
     const laterOk = input.writes.slice(input.writes.lastIndexOf(w) + 1).some((x) => x.ok);
-    const mistyped = laterOk && !(await host.files.exists(w.path).catch(() => false));
+    const mistyped = laterOk && !(await host.files.exists(key(w.path)).catch(() => false));
     if (!mistyped) out.push(w);
   }
   return out;
@@ -250,7 +264,7 @@ function checkReply(input: CheckInput, out: Evidence[]): void {
 /** Run one turn check: failed writes, required files, optional command, non-empty reply. */
 export async function runCheck(args: RunCheckArgs): Promise<CheckResult> {
   const evidence: Evidence[] = [];
-  for (const w of await failedWrites(args.input, args.host)) {
+  for (const w of await failedWrites(args.input, args.host, args.cwd)) {
     evidence.push({ code: "write_failed", ok: false, detail: `write to ${w.path} failed: ${w.message ?? "unknown"}` });
   }
   await checkFiles(args.check.files ?? [], args.host, evidence);

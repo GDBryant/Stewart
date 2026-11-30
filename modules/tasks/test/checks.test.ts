@@ -86,6 +86,73 @@ describe("runCheck writes rule", () => {
     const r = await runCheck({ check: {}, input, host, cwd: "/p" });
     expect(code(r, "write_failed")).toBeUndefined();
   });
+  it("treats an absolute path and its relative form as the same file", async () => {
+    const { host } = fakeHost({ "docs/plan.md": "x" });
+    const input = baseInput({
+      writes: [
+        { path: "/p/docs/plan.md", ok: false, message: "path is outside the project" },
+        { path: "docs/plan.md", ok: true },
+      ],
+      changed: ["docs/plan.md"],
+    });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(r.passed).toBe(true);
+    expect(code(r, "write_failed")).toBeUndefined();
+  });
+  it("treats an absolute and a relative spelling as the same file even when tracking is unavailable", async () => {
+    const { host } = fakeHost({ "docs/plan.md": "x" });
+    const input = baseInput({
+      writes: [
+        { path: "/p/docs/plan.md", ok: false, message: "path is outside the project" },
+        { path: "docs/plan.md", ok: true },
+      ],
+      changed: undefined,
+    });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(r.passed).toBe(true);
+  });
+  it("matches backslash and slash spellings of the same file", async () => {
+    const { host } = fakeHost({ "a.ts": "x" });
+    const input = baseInput({
+      writes: [
+        { path: "/p\\a.ts", ok: false, message: "no match" },
+        { path: "a.ts", ok: true },
+      ],
+    });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(r.passed).toBe(true);
+    expect(code(r, "write_failed")).toBeUndefined();
+  });
+  it("still fails a failed absolute-path write when nothing fixed it", async () => {
+    const { host } = fakeHost();
+    const input = baseInput({ writes: [{ path: "/p/a.ts", ok: false, message: "outside the project" }] });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(r.passed).toBe(false);
+    expect(code(r, "write_failed")?.detail).toBe("write to /p/a.ts failed: outside the project");
+  });
+  it("forgives a failed absolute write to a missing file corrected by a later successful write", async () => {
+    const { host } = fakeHost({ "right.ts": "x" });
+    const input = baseInput({
+      writes: [
+        { path: "/p/gone.ts", ok: false, message: "file not found" },
+        { path: "right.ts", ok: true },
+      ],
+    });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(code(r, "write_failed")).toBeUndefined();
+    expect(r.passed).toBe(true);
+  });
+  it("still fails a failed absolute write to an existing file not fixed by a later write elsewhere", async () => {
+    const { host } = fakeHost({ "a.ts": "x", "b.ts": "y" });
+    const input = baseInput({
+      writes: [
+        { path: "/p/a.ts", ok: false, message: "no match" },
+        { path: "b.ts", ok: true },
+      ],
+    });
+    const r = await runCheck({ check: {}, input, host, cwd: "/p" });
+    expect(code(r, "write_failed")?.detail).toBe("write to /p/a.ts failed: no match");
+  });
 });
 
 describe("runCheck files rule", () => {
