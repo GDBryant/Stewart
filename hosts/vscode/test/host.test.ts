@@ -13,7 +13,7 @@ function hostAt(): VsCodeHost {
   const ctx = {
     secrets: { get: async () => undefined, store: async () => {}, delete: async () => {} },
     globalStorageUri: { fsPath: join(root, ".st-global") },
-    workspaceStorageUri: { fsPath: join(root, ".st-workspace") },
+    storageUri: { fsPath: join(root, ".st-workspace") },
   };
   return new VsCodeHost(ctx as never, new DiffContent());
 }
