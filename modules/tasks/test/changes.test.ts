@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,6 +126,42 @@ describe("manifest tracker", () => {
     const back = await tracker.baseline(b1.id);
     expect(back).toEqual({ id: "base-1", kind: "manifest" });
     expect(await tracker.diff(back)).toEqual([]);
+  });
+  it("rejects diff on a missing or malformed manifest, then recovers", async () => {
+    const { tracker, files } = manifestTracker({ "a.ts": "x" });
+    await expect(tracker.diff({ kind: "manifest", id: "base-9" })).rejects.toThrow();
+    files["/tmp/st/checkpoints/s1/base-bad.json"] = "{not json";
+    await expect(tracker.diff({ kind: "manifest", id: "base-bad" })).rejects.toThrow(SyntaxError);
+    const b = await tracker.begin("t");
+    files["a.ts"] = "y";
+    expect(await tracker.diff(b)).toEqual(["a.ts"]);
+  });
+  it("serializes a diff behind a slow begin", async () => {
+    const { tracker, host } = manifestTracker({ "a.ts": "x" });
+    let release: () => void = () => {};
+    let entered: () => void = () => {};
+    const enteredP = new Promise<void>((res) => (entered = res));
+    const gate = new Promise<void>((res) => (release = res));
+    const origList = host.files.list.bind(host.files);
+    let blocked = false;
+    host.files.list = async (p: string) => {
+      if (p === "." && !blocked) {
+        blocked = true;
+        entered();
+        await gate;
+      }
+      return origList(p);
+    };
+    const begin = tracker.begin("t");
+    await enteredP;
+    const readSpy = vi.spyOn(host.files, "read");
+    const diff = tracker.diff({ kind: "manifest", id: "base-1" });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(readSpy).not.toHaveBeenCalled();
+    release();
+    await expect(begin).resolves.toEqual({ kind: "manifest", id: "base-1" });
+    await expect(diff).resolves.toEqual([]);
+    readSpy.mockRestore();
   });
 });
 
