@@ -2,6 +2,7 @@ import type { ChatMessage, ToolCall } from "@stewart/kernel";
 import { errorMessage } from "@stewart/kernel";
 import { categoryOf, type ToolPreview } from "@stewart/permissions";
 import { outcomeMessage, type Tool, type ToolOutcome } from "@stewart/tools";
+import { sanitizeText } from "@stewart/business-policy";
 import type { EngineEvent, EngineTurn } from "./types.js";
 import { capOutput, outputCap } from "./outputCap.js";
 import type { ReadGuard } from "./readGuard.js";
@@ -32,8 +33,11 @@ async function previewOf(tool: Tool, call: ToolCall): Promise<{ preview: ToolPre
   }
 }
 
-async function execWithTimeout(tool: Tool, call: ToolCall, preview: ToolPreview | null, signal: AbortSignal) {
-  const exec = tool.execute(call.arguments, preview, signal);
+interface ExecReq { tool: Tool; call: ToolCall; preview: ToolPreview | null; signal: AbortSignal }
+
+async function execWithTimeout(turn: EngineTurn, req: ExecReq) {
+  const { tool, call, preview, signal } = req;
+  const exec = tool.execute(call.arguments, preview, signal, { projectText: projector(turn) });
   if (tool.awaitsUser || tool.noTimeout) return exec;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -48,19 +52,41 @@ async function execWithTimeout(tool: Tool, call: ToolCall, preview: ToolPreview 
   }
 }
 
+function projector(turn: EngineTurn) {
+  return turn.channel.policyRules.includes("passwords") ? sanitizeText : undefined;
+}
+
+function projected(turn: EngineTurn, text: string): { text?: string; failure?: string } {
+  if (!turn.channel.policyRules.includes("passwords")) return { text };
+  const out = sanitizeText(text);
+  return out.status === "uninspectable" ? { failure: "tool output could not be inspected safely" } : { text: out.text };
+}
+
+function outcomeSuccess(turn: EngineTurn, call: ToolCall, out: string | { text: string; images?: string[] }): ToolOutcome {
+  const raw = typeof out === "string" ? out : out.text;
+  const safe = projected(turn, raw);
+  if (safe.failure) return { kind: "failure", message: safe.failure };
+  const text = safe.text ?? "";
+  const dup = readGuards.get(turn)?.check(call, text, turn.transcript);
+  return { kind: "success", content: dup ?? capOutput(text, outputCap(turn.window), call.name), images: typeof out === "string" ? undefined : out.images };
+}
+
+function outcomeFailure(turn: EngineTurn, e: unknown): ToolOutcome {
+  if (turn.signal.aborted) return { kind: "failure", message: "cancelled" };
+  const safe = projected(turn, errorMessage(e));
+  return { kind: "failure", message: safe.text ?? "tool error could not be inspected safely" };
+}
+
 async function invoke(turn: EngineTurn, call: ToolCall, tool: Tool, preview: ToolPreview | null): Promise<ToolOutcome> {
   if (tool.requiresApproval) {
     const d = turn.signal.aborted ? { kind: "rejected" as const, reason: "cancelled" } : await turn.approve(call, preview, { roleId: turn.roleId });
     if (d.kind === "rejected") return { kind: "rejected", reason: d.reason };
   }
   try {
-    const out = await execWithTimeout(tool, call, preview, turn.signal);
-    const raw = typeof out === "string" ? out : out.text;
-    const dup = readGuards.get(turn)?.check(call, raw, turn.transcript);
-    return { kind: "success", content: dup ?? capOutput(raw, outputCap(turn.window), call.name), images: typeof out === "string" ? undefined : out.images };
+    const out = await execWithTimeout(turn, { tool, call, preview, signal: turn.signal });
+    return outcomeSuccess(turn, call, out);
   } catch (e) {
-    if (turn.signal.aborted) return { kind: "failure", message: "cancelled" };
-    return { kind: "failure", message: errorMessage(e) };
+    return outcomeFailure(turn, e);
   }
 }
 

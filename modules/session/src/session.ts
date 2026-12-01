@@ -101,7 +101,6 @@ export class SessionService {
       const env = this.turnEnv();
       const w = await turnWork(env, runId, sessionId, { rs, lead });
       w.transcript.push({ role: "user", content: req.text, images: req.images?.length ? req.images : undefined });
-      w.stepSave();
       bus.emit({ kind: "run.started", runId, roleId: lead.id, title: req.text.slice(0, 60) });
       const res = await task(env, w, { goal: lastUserText(w.transcript), contract: leadContract(this.deps.config, w.declared), planTool: true });
       await this.persist(w);

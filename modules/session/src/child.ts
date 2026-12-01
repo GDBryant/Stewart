@@ -231,7 +231,6 @@ export class ChildRunner {
 ${task}` : task;
     const transcript: ChatMessage[] = [{ role: "user", content: taskText }];
     const stepSave = stepSaver(() => this.persistChild(taskId, transcript));
-    stepSave();
     const tools = new ToolRegistry([...projectTools(this.d.host, this.d.paths).for(role).tools, loadSkillTool(this.d.config().skills)]);
     let res: TaskResult;
     try {

@@ -23,12 +23,13 @@ export function screenTurn(turn: EngineTurn): Screened {
   const { from } = unseenRange(turn);
   const out = applyOutbound(sent, rules);
   const live = (v: { msgIndex: number }) => v.msgIndex === 0 || v.msgIndex - 1 >= from;
-  const blocked = out.blocked.filter(live);
+  const blocked = out.blocked.filter((v) => live(v) && v.where !== "tool");
   const channel = turn.channel.cfg.id;
   if (blocked.length) {
     redactBlocked(turn.transcript, blocked);
     throw new BusinessPolicyError(channel, blocked);
   }
   const withheld = out.withheld.filter(live);
-  return { turn: { ...turn, transcript: out.messages.slice(1) }, events: noticesOf(channel, "withheld", withheld) };
+  const redacted = out.redacted.filter(live);
+  return { turn: { ...turn, transcript: out.messages.slice(1) }, events: [...noticesOf(channel, "redacted", redacted), ...noticesOf(channel, "withheld", withheld)] };
 }

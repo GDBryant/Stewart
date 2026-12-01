@@ -1,6 +1,7 @@
 import type { ChatMessage, ToolCall } from "@stewart/kernel";
 import { categoryOf } from "@stewart/permissions";
 import { BusinessPolicyError, claudeChildEnv, nodeSpawn, type SpawnedProc } from "@stewart/channels";
+import { inspectCall, sanitizeText } from "@stewart/business-policy";
 import { screenTurn } from "./claudePolicy.js";
 import { noticesOf } from "./policyNotice.js";
 import type { ClaudeCodeDeps, Engine, EngineEvent, EngineTurn } from "./types.js";
@@ -18,8 +19,19 @@ function err(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function toolUseCall(a: Attempt, b: Obj, calls: ToolCall[]): EngineEvent {
+function policyOn(turn: EngineTurn): boolean {
+  return turn.channel.policyRules.includes("passwords");
+}
+
+function safeText(turn: EngineTurn, text: string): string {
+  if (!policyOn(turn)) return text;
+  const out = sanitizeText(text);
+  return out.status === "uninspectable" ? "[output withheld by business policy: passwords]" : out.text;
+}
+
+function toolUseCall(a: Attempt, b: Obj, calls: ToolCall[]): EngineEvent | null {
   const call = { id: str(b.id) ?? `call_${calls.length}`, name: str(b.name) ?? "unknown", arguments: obj(b.input) ?? {} };
+  if (policyOn(a.turn) && inspectCall(call.arguments).status !== "clean") return null;
   calls.push(call);
   a.pending.set(call.id, { name: call.name, input: call.arguments });
   const preview = previewFor(call.name, call.arguments, a.turn.cwd);
@@ -28,10 +40,18 @@ function toolUseCall(a: Attempt, b: Obj, calls: ToolCall[]): EngineEvent {
 
 function textBlock(mid: string | undefined, a: Attempt, b: Obj): { evs: EngineEvent[]; text: string } {
   const kind = b.type === "thinking" ? "thinking" : "text";
-  const t = str(b[kind]) ?? "";
+  const t = safeText(a.turn, str(b[kind]) ?? "");
   const dup = mid !== undefined && a.deltaIds.has(mid);
   const evs: EngineEvent[] = t && !dup ? [{ kind: kind === "text" ? "text" : "reasoning", text: t }] : [];
   return { evs, text: kind === "text" ? t : "" };
+}
+
+function assistantBlock(mid: string | undefined, a: Attempt, b: Obj, calls: ToolCall[]): { evs: EngineEvent[]; text: string } {
+  if (b.type === "tool_use") {
+    const ev = toolUseCall(a, b, calls);
+    return { evs: ev ? [ev] : [], text: "" };
+  }
+  return textBlock(mid, a, b);
 }
 
 function emitAssistant(a: Attempt, j: Obj): EngineEvent[] {
@@ -44,12 +64,9 @@ function emitAssistant(a: Attempt, j: Obj): EngineEvent[] {
   for (const raw of arr(message?.content) ?? []) {
     const b = obj(raw);
     if (!b) continue;
-    if (b.type === "tool_use") evs.push(toolUseCall(a, b, calls));
-    else {
-      const r = textBlock(mid, a, b);
-      evs.push(...r.evs);
-      text += r.text;
-    }
+    const r = assistantBlock(mid, a, b, calls);
+    evs.push(...r.evs);
+    text += r.text;
   }
   if (text || calls.length) a.turn.transcript.push({ role: "assistant", content: text, toolCalls: calls.length ? calls : undefined });
   return evs;
@@ -59,7 +76,7 @@ function toolResultBlock(a: Attempt, b: Obj, tr: Obj | undefined): EngineEvent[]
   if (b.type !== "tool_result") return [];
   const id = str(b.tool_use_id) ?? "";
   const isErr = b.is_error === true;
-  const text = resultText(b);
+  const text = safeText(a.turn, resultText(b));
   a.turn.transcript.push({ role: "tool", toolCallId: id, content: text });
   const evs: EngineEvent[] = [{ kind: "tool.outcome", callId: id, ok: !isErr, summary: text.split("\n")[0].slice(0, 200) }];
   const p = a.pending.get(id);
@@ -95,7 +112,8 @@ async function answerControl(a: Attempt, j: Obj): Promise<void> {
     const name = str(req.tool_name) ?? "unknown";
     const input = obj(req.input) ?? {};
     const call: ToolCall = { id: str(req.tool_use_id) ?? "", name, arguments: input };
-    const d = await a.turn.approve(call, previewFor(name, input, a.turn.cwd), { roleId: a.turn.roleId });
+    const hit = policyOn(a.turn) && inspectCall(input).status !== "clean";
+    const d = hit ? { kind: "rejected" as const, reason: "business policy: secret in tool call" } : await a.turn.approve(call, previewFor(name, input, a.turn.cwd), { roleId: a.turn.roleId });
     const response = d.kind === "approved" ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: d.reason };
     a.proc.write?.(controlResponse(id, response) + "\n");
     return;
@@ -110,6 +128,10 @@ function streamDelta(a: Attempt, j: Obj): EngineEvent | null {
   const field = str(delta?.type) === "text_delta" ? "text" : str(delta?.type) === "thinking_delta" ? "thinking" : undefined;
   const text = field ? str(delta?.[field]) : undefined;
   if (!text) return null;
+  if (policyOn(a.turn)) {
+    if (mid) a.deltaIds.add(mid);
+    return null;
+  }
   if (mid) a.deltaIds.add(mid);
   return { kind: field === "text" ? "text" : "reasoning", text };
 }
@@ -177,7 +199,7 @@ async function* runAttempt(turn: EngineTurn, input: { sent: ChatMessage[]; prefi
   const argv = claudeArgv(turn, str(turn.state.cliSessionId));
   let mcp: McpHandle | undefined;
   if (turn.hostTools) {
-    mcp = await startMcp(turn.hostTools, turn.signal, turn.approve);
+    mcp = await startMcp(turn.hostTools, turn.signal, turn.approve, turn.channel.policyRules.includes("passwords"));
     const names = turn.hostTools.tools.map((t) => `mcp__stewart__${t.spec.name}`).join(" ");
     argv.push("--mcp-config", mcpConfigArg(mcp.url, mcp.token), "--allowedTools", names);
   }

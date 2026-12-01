@@ -1,10 +1,15 @@
-import type { Json, ToolCall, ToolSpec } from "@stewart/kernel";
+import type { Json, TextProjector, ToolCall, ToolSpec } from "@stewart/kernel";
 import { splitShellPrograms, type ApprovalCategory, type ToolPreview } from "@stewart/permissions";
 import type { RoleDef } from "@stewart/config";
 import { decide, PATH_TOOLS, checkReadOnlyCommand, roleIsReadOnly, type Action } from "./policy.js";
 import { TOOL_ALIASES } from "./aliases.js";
 
 export { checkReadOnlyCommand, roleIsReadOnly, PATH_TOOLS } from "./policy.js";
+
+export interface ToolExecCtx {
+  /** Request-scoped agent-facing text projection; tools must not retain it. */
+  projectText?: TextProjector;
+}
 
 export interface Tool {
   readonly spec: ToolSpec;
@@ -20,7 +25,7 @@ export interface Tool {
   readonly parallel?: boolean;
   preview?(args: Json): Promise<ToolPreview | null>;
   /** Text result, or text plus base64 image payloads (`data:` URIs) for vision models. */
-  execute(args: Json, preview: ToolPreview | null, signal: AbortSignal): Promise<string | { text: string; images?: string[] }>;
+  execute(args: Json, preview: ToolPreview | null, signal: AbortSignal, ctx?: ToolExecCtx): Promise<string | { text: string; images?: string[] }>;
 }
 
 /** External tool provider plugin seam (e.g. MCP server). */

@@ -204,7 +204,7 @@ export class StoreHandlers {
   }
 }
 
-const POLICY_VERB = { blocked: "blocked outgoing message", withheld: "withheld a tool result", refused: "refused to start" } as const;
+const POLICY_VERB = { blocked: "blocked outgoing content", withheld: "withheld a tool result", redacted: "redacted secret lines", refused: "refused to start" } as const;
 
 /** One line for a business-policy notice: rule, channel and position, never message text. */
 function policyText(ev: Extract<RunEvent, { kind: "policy.notice" }>): string {

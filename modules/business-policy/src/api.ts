@@ -4,3 +4,4 @@ export type { Rule, RuleId, Violation, Where, Outbound, TextFormat, SanitizedTex
 export { RULES, registry } from "./rules.js";
 export { checkOutbound, applyOutbound, describeViolation, withheldMarker } from "./check.js";
 export { sanitizeText, inspectCall } from "./sanitize.js";
+export { projectPasswords, OMITTED_CALL_NOTE } from "./project.js";

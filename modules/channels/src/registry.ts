@@ -64,7 +64,8 @@ export class ManagedChannel {
    */
   screen(messages: ChatMessage[], onWithheld?: (w: Violation[]) => void): ChatMessage[] {
     const out = applyOutbound(messages, this.rules);
-    if (out.blocked.length) throw new BusinessPolicyError(this.cfg.id, out.blocked);
+    const transportBlocks = out.blocked.filter((v) => v.where !== "tool");
+    if (transportBlocks.length) throw new BusinessPolicyError(this.cfg.id, transportBlocks);
     if (out.withheld.length) onWithheld?.(out.withheld);
     return out.messages;
   }

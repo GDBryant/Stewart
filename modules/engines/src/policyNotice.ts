@@ -13,14 +13,18 @@ export function noticesOf(channel: string, action: Notice["action"], vs: Violati
 const noticed = new WeakSet<object>();
 
 /** Withheld notices once per offending message object (the replacement is re-applied on every request). */
-export function freshWithheld(channel: string, sent: ChatMessage[], vs: Violation[]): Notice[] {
+function freshNotices(channel: string, sent: ChatMessage[], vs: Violation[], action: Notice["action"]): Notice[] {
   const fresh = vs.filter((v) => {
     const m = sent[v.msgIndex];
     if (!m || noticed.has(m)) return false;
     noticed.add(m);
     return true;
   });
-  return noticesOf(channel, "withheld", fresh);
+  return noticesOf(channel, action, fresh);
+}
+
+export function freshWithheld(channel: string, sent: ChatMessage[], vs: Violation[]): Notice[] {
+  return freshNotices(channel, sent, vs, "withheld");
 }
 
 /**
@@ -47,5 +51,9 @@ export function withholdTools(channel: ManagedChannel, system: string, transcrip
   if (!rules.length) return { transcript, notices: [] };
   const out = applyOutbound(transcript, rules);
   const sent: ChatMessage[] = [{ role: "system", content: system }, ...transcript];
-  return { transcript: out.messages, notices: freshWithheld(channel.cfg.id, sent, out.withheld.map((v) => ({ ...v, msgIndex: v.msgIndex + 1 }))) };
+  const shift = (vs: Violation[]) => vs.map((v) => ({ ...v, msgIndex: v.msgIndex + 1 }));
+  return {
+    transcript: out.messages,
+    notices: [...freshNotices(channel.cfg.id, sent, shift(out.redacted), "redacted"), ...freshNotices(channel.cfg.id, sent, shift(out.withheld), "withheld")],
+  };
 }

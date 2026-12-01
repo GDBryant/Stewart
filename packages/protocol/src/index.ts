@@ -109,7 +109,7 @@ export const runEventSchema = z.discriminatedUnion("kind", [
     ...base,
     channel: z.string(),
     rule: z.string(),
-    action: z.enum(["blocked", "withheld", "refused"]),
+    action: z.enum(["blocked", "withheld", "redacted", "refused"]),
     where: z.enum(["system", "user", "tool", "assistant"]),
     msgIndex: z.number(),
   }),

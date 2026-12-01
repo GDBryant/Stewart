@@ -150,7 +150,8 @@ function pickRange(transcript: ChatMessage[]): { from: number; to: number } | un
 
 /** Appends messages to the archive; `trimmed` lines hold the originals of tool results later shortened in place. */
 async function archive(a: CompactArgs, chunk: string, older: ChatMessage[], trimmed = false): Promise<void> {
-  for (const message of older) await a.host.files.appendLine(a.archivePath, JSON.stringify({ chunk, message, ...(trimmed ? { trimmed: true } : {}) }));
+  const safe = a.channel.policyRules.includes("passwords") ? applyOutbound(older, ["passwords"]).messages : older;
+  for (const message of safe) await a.host.files.appendLine(a.archivePath, JSON.stringify({ chunk, message, ...(trimmed ? { trimmed: true } : {}) }));
 }
 
 /** Current prompt size: the last measured count plus the estimate of what was appended since, else the plain estimate. */

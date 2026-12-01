@@ -691,3 +691,50 @@ describe("transient provider errors", () => {
     expect(evs.at(-1)).toMatchObject({ kind: "finished", reason: "error" });
   });
 });
+
+describe("secret policy integration", () => {
+  function policyChannel(turns: ChatEvent[][]): ManagedChannel {
+    const ch = fakeChannel(turns);
+    ch.setRules(["passwords"]);
+    return ch;
+  }
+
+  it("buffers split assistant text and emits only the sanitized message", async () => {
+    const ch = policyChannel([[{ kind: "text", text: "pass" }, { kind: "text", text: "word=hunter2" }, { kind: "done" }]]);
+    const t = turn({ channel: ch });
+    const evs = await collect(nativeLoop.run(t));
+    expect(JSON.stringify(evs)).not.toContain("hunter2");
+    expect(evs.filter((e) => e.kind === "text")).toEqual([{ kind: "text", text: "[Stewart: secret redacted]" }]);
+    expect(t.transcript[1]).toMatchObject({ content: "[Stewart: secret redacted]" });
+  });
+
+  it("omits a secret-bearing call before transcript insertion and never executes it", async () => {
+    let ran = 0;
+    const tool: Tool = { ...echoTool, execute: async (args) => { ran++; return String(args.text); } };
+    const ch = policyChannel([[{ kind: "tool_calls", calls: [call("Echo", { text: "password=hunter2" }, "bad"), call("Echo", { text: "safe" }, "good")] }, { kind: "done" }], [{ kind: "text", text: "done" }, { kind: "done" }]]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([tool]) });
+    const evs = await collect(nativeLoop.run(t));
+    expect(ran).toBe(1);
+    expect(JSON.stringify(evs)).not.toContain("hunter2");
+    expect(JSON.stringify(t.transcript)).not.toContain("hunter2");
+    expect(evs.some((e) => e.kind === "tool.request" && e.callId === "bad")).toBe(false);
+    expect(evs.some((e) => e.kind === "tool.request" && e.callId === "good")).toBe(true);
+    expect(t.transcript[1]).toMatchObject({ toolCalls: [{ id: "good" }] });
+    expect(t.transcript[1].content).toContain("tool call omitted by business policy");
+    expect(evs.some((e) => e.kind === "policy.notice" && e.action === "blocked" && e.where === "tool")).toBe(true);
+  });
+
+  it("sanitizes tool output before transcript, outcome and repeat-read digest", async () => {
+    const read: Tool = {
+      spec: { name: "ReadFile", description: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } },
+      requiresApproval: false,
+      execute: async () => "1: before\n2: password=hunter2\n3: after",
+    };
+    const ch = policyChannel([[{ kind: "tool_calls", calls: [call("ReadFile", { path: ".env" }, "r")] }, { kind: "done" }], [{ kind: "text", text: "done" }, { kind: "done" }]]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([read]) });
+    const evs = await collect(nativeLoop.run(t));
+    expect(JSON.stringify(evs)).not.toContain("hunter2");
+    expect(JSON.stringify(t.transcript)).not.toContain("hunter2");
+    expect(t.transcript[2].content).toContain("[Stewart: secret redacted]");
+  });
+});

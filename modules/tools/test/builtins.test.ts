@@ -43,6 +43,29 @@ describe("ReadFile", () => {
     await expect(t.execute({ path: "a.ts", start_line: 5 }, null, sig)).rejects.toThrow(/line range/);
   });
 
+
+  it("projects the whole file before selecting a range", async () => {
+    const { reg, files } = await setup({ ".env": "before\npassword=abc\nafter" });
+    const t = reg.find("ReadFile")!;
+    const seen: string[] = [];
+    const projectText = (text: string) => {
+      seen.push(text);
+      return { status: "redacted" as const, text: text.replace(/^password=.*$/m, "# [Stewart: secret redacted]"), count: 1, kinds: ["secret assignment"] };
+    };
+    const out = await t.execute({ path: ".env", start_line: 2, end_line: 2 }, null, sig, { projectText });
+    expect(out).toBe("2: # [Stewart: secret redacted]");
+    expect(seen[0]).toBe("before\npassword=abc\nafter");
+    expect(files[".env"]).toBe("before\npassword=abc\nafter");
+  });
+
+  it("fails closed when a full file is uninspectable", async () => {
+    const { reg } = await setup({ ".env": "password=abc" });
+    const t = reg.find("ReadFile")!;
+    await expect(
+      t.execute({ path: ".env" }, null, sig, { projectText: () => ({ status: "uninspectable" as const, reason: "budget" }) }),
+    ).rejects.toThrow("file content could not be inspected safely");
+  });
+
   it("names the size, the limit and a partial-read path for huge files", async () => {
     const { reg } = await setup({ "huge.ts": "x".repeat(1_000_001) });
     const t = reg.find("ReadFile")!;

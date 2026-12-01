@@ -1,6 +1,6 @@
 import type { ChatMessage, ToolCall } from "@stewart/kernel";
 import { errorMessage } from "@stewart/kernel";
-import type { Violation } from "@stewart/business-policy";
+import { inspectCall, OMITTED_CALL_NOTE, sanitizeText, type Violation } from "@stewart/business-policy";
 import { BusinessPolicyError, type ChatEvent } from "@stewart/channels";
 import type { Effort } from "@stewart/config";
 import { freshWithheld, noticesOf, redactBlocked, withholdTools } from "./policyNotice.js";
@@ -20,11 +20,12 @@ export interface ModelOut {
   inTokens: number;
   /** Reasoning chars streamed so far; `overrun` is set when the request was cut for exceeding `OVERRUN_CHARS` with no answer. */
   reasoningChars: number;
+  reasoningText: string;
   watch: boolean;
   overrun: boolean;
 }
 
-const freshOut = (watch = false): ModelOut => ({ calls: [], content: "", truncated: false, tokens: 0, inTokens: 0, reasoningChars: 0, watch, overrun: false });
+const freshOut = (watch = false): ModelOut => ({ calls: [], content: "", truncated: false, tokens: 0, inTokens: 0, reasoningChars: 0, reasoningText: "", watch, overrun: false });
 
 /** How one request is sent: a length-cut retry, thinking off for a routine turn. */
 interface Mode {
@@ -70,7 +71,7 @@ async function* streamCut(turn: EngineTurn, out: ModelOut, mode: Mode, cut: Abor
   try {
     for await (const ev of turn.channel.chat(req)) {
       yield* freshWithheld(turn.channel.cfg.id, req.messages, withheld.splice(0));
-      yield* modelEvent(ev, out);
+      yield* modelEvent(turn, ev, out);
       if (out.overrun) {
         cut.abort();
         break;
@@ -86,27 +87,61 @@ async function* streamCut(turn: EngineTurn, out: ModelOut, mode: Mode, cut: Abor
   }
 }
 
+function passwordsOn(turn: EngineTurn): boolean {
+  return turn.channel.policyRules.includes("passwords");
+}
+
+function safeText(text: string): string {
+  const s = sanitizeText(text);
+  if (s.status === "uninspectable") return "[message withheld by business policy: passwords]";
+  return s.text;
+}
+
 /** Counts streamed reasoning; flags an overrun when a watched request reasons past the limit with no answer yet. */
 function noteReasoning(out: ModelOut, text: string): void {
   out.reasoningChars += text.length;
+  out.reasoningText += text;
   if (out.watch && !out.content.trim() && !out.calls.length && out.reasoningChars > OVERRUN_CHARS) out.overrun = true;
 }
 
-function* modelEvent(ev: ChatEvent, out: ModelOut): Generator<EngineEvent, void> {
+function* flushDeltas(out: ModelOut): Generator<EngineEvent, void> {
+  if (out.reasoningText) {
+    const text = safeText(out.reasoningText);
+    if (text) yield { kind: "reasoning", text };
+    out.reasoningText = "";
+  }
+  if (out.content) {
+    out.content = safeText(out.content);
+    if (out.content) yield { kind: "text", text: out.content };
+  }
+}
+
+function* doneEvent(buffered: boolean, ev: Extract<ChatEvent, { kind: "done" }>, out: ModelOut): Generator<EngineEvent, void> {
+  if (buffered) yield* flushDeltas(out);
+  out.truncated = ev.truncated === true;
+  out.tokens = ev.usage ? ev.usage.in + ev.usage.out : 0;
+  out.inTokens = ev.usage?.in ?? 0;
+  if (ev.usage) yield { kind: "usage", inTokens: ev.usage.in, outTokens: ev.usage.out, costUsd: ev.costUsd };
+}
+
+function* deltaEvent(buffered: boolean, ev: ChatEvent, out: ModelOut): Generator<EngineEvent, void> {
   if (ev.kind === "text") {
     out.content += ev.text;
-    yield { kind: "text", text: ev.text };
-  } else if (ev.kind === "reasoning") {
-    noteReasoning(out, ev.text);
-    yield { kind: "reasoning", text: ev.text };
-  } else if (ev.kind === "tool_calls") {
-    out.calls.push(...ev.calls);
-  } else if (ev.kind === "done") {
-    out.truncated = ev.truncated === true;
-    out.tokens = ev.usage ? ev.usage.in + ev.usage.out : 0;
-    out.inTokens = ev.usage?.in ?? 0;
-    if (ev.usage) yield { kind: "usage", inTokens: ev.usage.in, outTokens: ev.usage.out, costUsd: ev.costUsd };
+    if (!buffered) yield { kind: "text", text: ev.text };
+    return;
   }
+  if (ev.kind !== "reasoning") return;
+  noteReasoning(out, ev.text);
+  if (buffered) return;
+  out.reasoningText = "";
+  yield { kind: "reasoning", text: ev.text };
+}
+
+function* modelEvent(turn: EngineTurn, ev: ChatEvent, out: ModelOut): Generator<EngineEvent, void> {
+  const buffered = passwordsOn(turn);
+  if (ev.kind === "tool_calls") out.calls.push(...ev.calls);
+  else if (ev.kind === "done") yield* doneEvent(buffered, ev, out);
+  else yield* deltaEvent(buffered, ev, out);
 }
 
 /** One model request; a thrown channel error becomes a `finished` event and `false`. A transient failure before any output is repeated (see `modelRetry.ts`). */
@@ -158,7 +193,31 @@ export async function* modelTurn(turn: EngineTurn, policy: ReasoningPolicy, repo
       return null;
     }
   }
-  const msg: ChatMessage = { role: "assistant", content: out.content, toolCalls: out.calls.length ? out.calls : undefined };
+  const screened = screenNewCalls(turn, out);
+  yield* screened.events;
+  const msg: ChatMessage = { role: "assistant", content: screened.content, toolCalls: screened.calls.length ? screened.calls : undefined };
   turn.transcript.push(msg);
+  out.calls = screened.calls;
+  out.content = screened.content;
   return out;
+}
+
+function screenNewCalls(turn: EngineTurn, out: ModelOut): { calls: ToolCall[]; content: string; events: EngineEvent[] } {
+  if (!passwordsOn(turn)) return { calls: out.calls, content: out.content, events: [] };
+  const calls: ToolCall[] = [];
+  const events: EngineEvent[] = [];
+  let omitted = 0;
+  for (const call of out.calls) {
+    const resolved = turn.tools.resolve(call);
+    const candidate = "call" in resolved ? resolved.call : call;
+    const hit = inspectCall(candidate.arguments);
+    if (hit.status === "clean") calls.push(call);
+    else {
+      omitted++;
+      events.push({ kind: "policy.notice", channel: turn.channel.cfg.id, rule: "passwords", action: "blocked", where: "tool", msgIndex: turn.transcript.length + 1 });
+    }
+  }
+  const note = omitted ? OMITTED_CALL_NOTE : "";
+  const content = [out.content, note].filter(Boolean).join("\n");
+  return { calls, content, events };
 }

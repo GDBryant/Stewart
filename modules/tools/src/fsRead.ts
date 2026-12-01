@@ -1,7 +1,25 @@
-import type { Json, ToolSpec } from "@stewart/kernel";
+import type { Json, TextFormat, ToolSpec } from "@stewart/kernel";
 import { isSourceFile } from "@stewart/code-health";
 import { MAX_FILE_BYTES, MAX_FIND_RESULTS, MAX_SEARCH_RESULTS, type ProjectPaths } from "./projectPaths.js";
 import { arg, optBool, optInt, schema, str, int, bool, ProjectTool } from "./toolBase.js";
+import type { ToolExecCtx } from "./types.js";
+
+
+const FORMAT_BY_EXT: Record<string, TextFormat> = { env: "env", yaml: "yaml", yml: "yaml", json: "json", properties: "properties", ini: "ini" };
+
+function formatForPath(path: string): TextFormat {
+  const base = path.split("/").pop() ?? path;
+  if (base === ".env" || base.startsWith(".env.")) return "env";
+  const ext = base.includes(".") ? base.split(".").pop()?.toLowerCase() ?? "" : "";
+  return FORMAT_BY_EXT[ext] ?? (isSourceFile(path, { includeTests: true }) ? "source" : "unknown");
+}
+
+function projectFileText(content: string, path: string, ctx?: ToolExecCtx): string {
+  if (!ctx?.projectText) return content;
+  const out = ctx.projectText(content, formatForPath(path));
+  if (out.status === "uninspectable") throw new Error("file content could not be inspected safely");
+  return out.text;
+}
 
 function isBinary(text: string): boolean {
   return text.slice(0, 8192).includes("\0");
@@ -59,16 +77,17 @@ export class ReadFile extends ProjectTool {
   };
   requiresApproval = false;
 
-  async execute(args: Json): Promise<string> {
+  async execute(args: Json, _preview: unknown, _signal: AbortSignal, ctx?: ToolExecCtx): Promise<string> {
     const rel = await this.paths.resolveRead(arg(args, "path"));
     if (!(await this.paths.exists(rel))) throw new Error(`file not found: ${rel}`);
     const st = await this.paths.stat(rel);
     if (st.size > MAX_FILE_BYTES) {
       throw new Error(`file too large: ${rel} (${st.size} bytes, limit ${MAX_FILE_BYTES}); use Search with path, or RunTerminal with sed -n 'START,ENDp' to read part of it`);
     }
-    const { content } = await this.paths.read(rel);
-    if (isBinary(content)) throw new Error(`binary file: ${rel}`);
-    if (content === "") return "(empty file)";
+    const { content: raw } = await this.paths.read(rel);
+    if (isBinary(raw)) throw new Error(`binary file: ${rel}`);
+    if (raw === "") return "(empty file)";
+    const content = projectFileText(raw, rel, ctx);
     const lines = contentLines(content);
     const start = optInt(args, "start_line") ?? 1;
     const end = optInt(args, "end_line") ?? lines.length;

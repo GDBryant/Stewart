@@ -77,19 +77,20 @@ function spawnErr(argv: string[], e: unknown): CompleteResult {
 }
 
 /** Business policy over the system prompt and input; a hit refuses before anything is spawned. */
-function refusal(req: CompleteRequest): CompleteResult | undefined {
+function refusal(req: CompleteRequest): { result?: CompleteResult; req?: CompleteRequest } {
   try {
-    req.channel.screen([{ role: "system", content: req.system }, { role: "user", content: req.input }]);
-    return undefined;
+    const msgs = req.channel.screen([{ role: "system", content: req.system }, { role: "user", content: req.input }]);
+    return { req: { ...req, system: msgs[0]?.content ?? "", input: msgs[1]?.content ?? "" } };
   } catch (e) {
-    if (e instanceof BusinessPolicyError) return { ok: false, error: e.message };
+    if (e instanceof BusinessPolicyError) return { result: { ok: false, error: e.message } };
     throw e;
   }
 }
 
 export async function claudeComplete(req: CompleteRequest, deps: ClaudeCodeDeps = {}): Promise<CompleteResult> {
-  const refused = refusal(req);
-  if (refused) return refused;
+  const screened = refusal(req);
+  if (screened.result) return screened.result;
+  req = screened.req ?? req;
   const spawn = deps.spawn ?? nodeSpawn;
   const argv = completeArgv(req);
   const opts: SpawnOpts = { cwd: "/", env: claudeChildEnv(req.channel.cfg, deps.env ?? (process.env as Record<string, string | undefined>)), stdin: "devnull" };

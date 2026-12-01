@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { STEWART_VERSION, type Json, type ToolCall } from "@stewart/kernel";
 import type { ApproveFn } from "@stewart/permissions";
 import type { Tool, ToolRegistry } from "@stewart/tools";
+import { inspectCall, sanitizeText } from "@stewart/business-policy";
 
 export interface McpHandle {
   url: string;
@@ -45,13 +46,19 @@ async function callTool(reg: ToolRegistry, params: Record<string, unknown> | und
   const call = { id: `mcp_${name}`, name, arguments: args };
   const bad = reg.validate(call);
   if (bad) return toolError(bad);
-  const tool = reg.find(name)!;
+  if (ctx.passwords && inspectCall(args).status !== "clean") return toolError("tool call omitted by business policy: passwords");
+  return executeMcpTool(reg.find(name)!, call, ctx);
+}
+
+async function executeMcpTool(tool: Tool, call: ToolCall, ctx: McpCtx): Promise<string> {
   try {
     const { preview, denied } = await gateCall(tool, call, ctx);
     if (denied) return toolError(denied);
-    const out = await tool.execute(args, preview, ctx.signal);
-    const text = typeof out === "string" ? out : out.text;
-    return JSON.stringify({ content: [{ type: "text", text }], isError: false });
+    const out = await tool.execute(call.arguments, preview, ctx.signal, ctx.passwords ? { projectText: sanitizeText } : undefined);
+    const raw = typeof out === "string" ? out : out.text;
+    const safe = ctx.passwords ? sanitizeText(raw) : { status: "clean" as const, text: raw, kinds: [] };
+    if (safe.status === "uninspectable") return toolError("tool output could not be inspected safely");
+    return JSON.stringify({ content: [{ type: "text", text: safe.text }], isError: false });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return JSON.stringify({ content: [{ type: "text", text: msg }], isError: true });
@@ -61,6 +68,7 @@ async function callTool(reg: ToolRegistry, params: Record<string, unknown> | und
 interface McpCtx {
   signal: AbortSignal;
   approve: ApproveFn;
+  passwords: boolean;
 }
 
 async function handle(rpc: Rpc, reg: ToolRegistry, ctx: McpCtx): Promise<{ status: number; body?: string }> {
@@ -90,7 +98,7 @@ async function handle(rpc: Rpc, reg: ToolRegistry, ctx: McpCtx): Promise<{ statu
  * Minimal MCP streamable-HTTP server exposing the turn's Stewart tools to the Claude CLI.
  * Tools with `requiresApproval` are put through `approve` before they run.
  */
-export async function startMcp(reg: ToolRegistry, signal: AbortSignal, approve: ApproveFn): Promise<McpHandle> {
+export async function startMcp(reg: ToolRegistry, signal: AbortSignal, approve: ApproveFn, passwords = false): Promise<McpHandle> {
   const token = randomBytes(24).toString("base64url");
   const server = http.createServer((req, res) => {
     void (async () => {
@@ -105,7 +113,7 @@ export async function startMcp(reg: ToolRegistry, signal: AbortSignal, approve: 
         res.writeHead(200, { "content-type": "application/json" });
         return void res.end(rpcError(null, -32700, "parse error"));
       }
-      const out = await handle(rpc, reg, { signal, approve });
+      const out = await handle(rpc, reg, { signal, approve, passwords });
       res.writeHead(out.status, { "content-type": "application/json" });
       res.end(out.body);
     })().catch(() => {

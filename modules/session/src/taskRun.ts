@@ -10,6 +10,7 @@ import { abortRace, AbortedRun, err, lastReply, newTaskState, type FinishReason,
 import { evBase, onEvent } from "./taskEvents.js";
 import { handoverText } from "./handover.js";
 import { cliPolicyGate, policyFailed } from "./policyGate.js";
+import { screenCanonical, screenSystemText } from "./policyScreen.js";
 import { verify } from "./taskVerify.js";
 import type { Ctx, TaskDeps, TaskResult, TaskSpec, Verify } from "./taskTypes.js";
 
@@ -23,16 +24,27 @@ export function turnsFor(spec: Pick<TaskSpec, "maxTurns" | "role">, repair: bool
   return budget >= UNBOUNDED_TURNS ? Number.POSITIVE_INFINITY : budget;
 }
 
+async function preparePolicy(c: Ctx, agent: AgentDef, channel: ReturnType<TaskDeps["channelFor"]>): Promise<string> {
+  const { spec } = c;
+  const events = screenCanonical(spec.transcript, channel);
+  const sys = screenSystemText(await spec.system(), channel);
+  events.push(...sys.events);
+  for (const ev of events) await onEvent(ev, c, agent);
+  await spec.onStep?.();
+  return sys.system;
+}
+
 async function attempt(c: Ctx, agent: AgentDef, repair = false, effort?: Effort): Promise<void> {
   const { spec, deps, ts } = c;
   const channel = deps.channelFor(agent.channel);
   const engine = (deps.engineFor ?? defaultEngineFor)(channel.cfg.type);
   spec.run.steerable = !engine.caps.ownContext;
   ts.maxTurns = turnsFor(spec, repair);
+  const system = await preparePolicy(c, agent, channel);
   const turn = {
     sessionId: spec.sessionId,
     transcript: spec.transcript,
-    system: await spec.system(),
+    system,
     agent,
     channel,
     roleId: spec.role.id,

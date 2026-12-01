@@ -33,6 +33,22 @@ describe("policy.notice event", () => {
     await h.waitFor("run.finished");
     expect(notices(h.events)).toEqual([{ kind: "policy.notice", runId, roleId: "lead", channel: "c", rule: "passwords", action: "withheld", where: "tool", msgIndex: 2 }]);
   });
+
+  it("sanitizes the canonical transcript before the first engine step and deferred save", async () => {
+    const seen: string[] = [];
+    const engine = scriptedEngine([
+      async function* (turn: EngineTurn) {
+        seen.push(turn.transcript[0]?.content ?? "", turn.system);
+        yield* done(turn);
+      },
+    ]);
+    const h = harness({ engine, channel: channel("c", "fake", true) });
+    await h.svc.send({ text: "password=hunter2 please" });
+    await h.waitFor("run.finished");
+    expect(seen[0]).toBe("[Stewart: secret redacted]");
+    expect(notices(h.events)).toMatchObject([{ action: "redacted", where: "user", rule: "passwords" }]);
+    expect(JSON.stringify(h.files)).not.toContain("hunter2");
+  });
 });
 
 describe("escalation after a business-policy failure", () => {
