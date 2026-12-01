@@ -32,12 +32,20 @@ class SidecarSupervisor(
     var state: SupervisorState = SupervisorState.STOPPED
         private set
 
+    @Volatile
     var link: Link? = null
         private set
 
+    @Volatile
     var onStateChanged: ((SupervisorState) -> Unit)? = null
+
+    @Volatile
     var onLinkReady: ((Link) -> Unit)? = null
+
+    @Volatile
     var onExit: ((Int) -> Unit)? = null
+
+    @Volatile
     var lastError: String? = null
         private set
 
@@ -46,6 +54,7 @@ class SidecarSupervisor(
     private var spawnedAt = 0L
     private var process: Process? = null
     private var disposed = false
+    private var generation = 0L
     private val lock = Any()
 
     fun request(method: String, params: JsonElement? = null): CompletableFuture<JsonElement?> {
@@ -59,97 +68,154 @@ class SidecarSupervisor(
         link?.notify(method, params)
     }
 
-    fun start() {
-        synchronized(lock) {
-            if (disposed || state == SupervisorState.RUNNING || state == SupervisorState.STARTING || state == SupervisorState.DEGRADED) return
-            setState(SupervisorState.STARTING)
-            val now = clock()
+    private data class Retired(val process: Process?, val link: Link?)
+    private data class Reservation(val generation: Long?, val retired: Retired?)
+    private data class Exit(val link: Link?, val delay: Long?, val stopped: Boolean)
+
+    fun start() = start(null)
+
+    private fun start(expected: Long?) {
+        val now = clock()
+        val start = synchronized(lock) {
+            if (disposed || state != SupervisorState.STOPPED || (expected != null && generation != expected)) return
             while (startTimes.isNotEmpty() && now - startTimes.first() > windowMs) startTimes.removeFirst()
             if (startTimes.size >= maxStartsInWindow) {
                 lastError = "sidecar crashed $maxStartsInWindow times in ${windowMs / 1000}s"
-                setState(SupervisorState.DEGRADED)
-                return
+                state = SupervisorState.DEGRADED
+                Reservation(null, null)
+            } else {
+                startTimes.addLast(now)
+                spawnedAt = now
+                state = SupervisorState.STARTING
+                Reservation(++generation, detach())
             }
-            startTimes.addLast(now)
-            spawnedAt = now
-            val p = try {
-                launcher.launch(command, workingDir)
-            } catch (e: Exception) {
-                lastError = "sidecar launch failed: ${e.message}"
-                setState(SupervisorState.STOPPED)
-                scheduleRestart()
-                return
+        }
+        onStateChanged?.invoke(SupervisorState.STARTING)
+        val id = start.generation
+        if (id == null) {
+            onStateChanged?.invoke(SupervisorState.DEGRADED)
+            return
+        }
+        start.retired?.let { retire(it, "replaced") }
+        launch(id)
+    }
+
+    private fun launch(id: Long) {
+        val p = try {
+            launcher.launch(command, workingDir)
+        } catch (e: Exception) {
+            launchFailed(id, e)
+            return
+        }
+        val l = Link(p.inputStream, p.outputStream)
+        l.onClose = { onLinkClosed(id) }
+        val installed = synchronized(lock) {
+            if (disposed || generation != id) false else {
+                process = p
+                link = l
+                state = SupervisorState.RUNNING
+                true
             }
-            process = p
-            val l = Link(p.inputStream, p.outputStream)
-            link = l
-            l.onClose = { if (!disposed) setState(SupervisorState.STOPPED) }
-            l.start()
-            setState(SupervisorState.RUNNING)
+        }
+        if (!installed) {
+            retire(Retired(p, l), "launch retired")
+            return
+        }
+        l.start()
+        try {
+            onStateChanged?.invoke(SupervisorState.RUNNING)
             onLinkReady?.invoke(l)
+        } finally {
             kotlin.concurrent.thread(name = "stewart-sidecar-wait", isDaemon = true) {
-                val code = try {
-                    p.waitFor()
-                } catch (_: InterruptedException) {
-                    -1
-                }
-                onProcessExit(code)
+                val code = try { p.waitFor() } catch (_: InterruptedException) { -1 }
+                onProcessExit(id, code)
             }
         }
     }
 
-    private fun onProcessExit(code: Int) {
+    private fun launchFailed(id: Long, e: Exception) {
+        val delay = synchronized(lock) {
+            if (disposed || generation != id) return
+            lastError = "sidecar launch failed: ${e.message}"
+            state = SupervisorState.STOPPED
+            nextDelay()
+        }
+        onStateChanged?.invoke(SupervisorState.STOPPED)
+        schedule(delay) { start(id) }
+    }
+
+    private fun onLinkClosed(id: Long) {
         synchronized(lock) {
-            if (disposed) return
-            link?.close("sidecar exited ($code)")
-            link = null
-            process = null
+            if (disposed || generation != id || state != SupervisorState.RUNNING) return
+            state = SupervisorState.STOPPED
+        }
+        onStateChanged?.invoke(SupervisorState.STOPPED)
+    }
+
+    private fun onProcessExit(id: Long, code: Int) {
+        val now = clock()
+        val exit = synchronized(lock) {
+            if (disposed || generation != id || process == null) return
+            val old = detach()
+            if (state == SupervisorState.DEGRADED) return@synchronized Exit(old.link, null, false)
+            if (now - spawnedAt > 10_000) restartAttempt = 0
+            state = SupervisorState.STOPPED
+            Exit(old.link, if (code != 0) nextDelay() else null, true)
+        }
+        exit.link?.close("sidecar exited ($code)")
+        try {
+            if (exit.stopped) onStateChanged?.invoke(SupervisorState.STOPPED)
             onExit?.invoke(code)
-            if (state != SupervisorState.DEGRADED) {
-                if (clock() - spawnedAt > 10_000) restartAttempt = 0
-                setState(SupervisorState.STOPPED)
-                if (code != 0) scheduleRestart()
-            }
+        } finally {
+            exit.delay?.let { schedule(it) { start(id) } }
         }
     }
 
-    private fun scheduleRestart() {
+    private fun nextDelay(): Long {
         val delay = minOf(500L shl restartAttempt.coerceAtMost(6), 30_000L)
         restartAttempt++
-        schedule(delay) { if (!disposed && state == SupervisorState.STOPPED) start() }
+        return delay
     }
 
     /** Leaves DEGRADED state and starts again (user "Restart" action). */
     fun restart() {
-        synchronized(lock) {
+        val (old, changed) = synchronized(lock) {
             if (disposed) return
             startTimes.clear()
             restartAttempt = 0
-            if (state == SupervisorState.DEGRADED) setState(SupervisorState.STOPPED)
+            if (state == SupervisorState.RUNNING) return
+            ++generation
+            val changed = state != SupervisorState.STOPPED
+            state = SupervisorState.STOPPED
+            detach() to changed
         }
+        retire(old, "restarted")
+        if (changed) onStateChanged?.invoke(SupervisorState.STOPPED)
         start()
     }
 
-    private fun setState(s: SupervisorState) {
-        state = s
-        onStateChanged?.invoke(s)
+    private fun detach(): Retired = Retired(process, link).also {
+        process = null
+        link = null
+    }
+
+    private fun retire(old: Retired, reason: String) {
+        old.link?.close(reason)
+        old.process?.let { p ->
+            try { com.intellij.execution.process.OSProcessUtil.killProcessTree(p) } catch (_: Throwable) { }
+            p.destroyForcibly()
+        }
     }
 
     override fun dispose() {
-        synchronized(lock) {
+        val old = synchronized(lock) {
+            if (disposed) return
             disposed = true
-            link?.close("disposed")
-            link = null
-            process?.let { p ->
-                try {
-                    com.intellij.execution.process.OSProcessUtil.killProcessTree(p)
-                } catch (_: Throwable) {
-                    /* fall through to forcible destroy */
-                }
-                p.destroyForcibly()
-            }
-            process = null
-            setState(SupervisorState.STOPPED)
+            ++generation
+            state = SupervisorState.STOPPED
+            detach()
         }
+        retire(old, "disposed")
+        onStateChanged?.invoke(SupervisorState.STOPPED)
     }
 }
