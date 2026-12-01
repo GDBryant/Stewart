@@ -6,7 +6,6 @@
   "maxLines": 500,
   "softAllow": [
     { "path": "modules/setup/src/probe.ts", "reason": "9 lines over; registry and execution are one unit" },
-    { "path": "packages/core/src/handlers/setup.ts", "reason": "split in S4 (2026-12-01 plan)" },
     { "path": "packages/webview/src/state.ts", "reason": "thin bridge-command facade; no cohesive group left" }
   ],
   "forbidden": [

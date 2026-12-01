@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import * as api from "../src/index.js";
 import { Core } from "../src/core.js";
 import { fakeHost } from "@stewart/kernel";
@@ -85,6 +85,19 @@ describe("channel.test / channel.probe", () => {
     expect(r2.cached).toBe(true);
     const r3 = (await core.dispatch("channel.probe", { projectId: "p", channelId: "missing", model: "m1" })) as { ok: boolean };
     expect(r3.ok).toBe(false);
+  });
+
+  it("returns exact errors for a failing listModels and unknown channel on both routes", async () => {
+    const { core } = mk();
+    await attach(core);
+    const listModels = vi.spyOn(adapter, "listModels").mockRejectedValueOnce(new Error("list unavailable"));
+    try {
+      expect(await core.dispatch("channel.test", { projectId: "p", channelId: "c1" })).toEqual({ ok: false, error: "list unavailable" });
+    } finally {
+      listModels.mockRestore();
+    }
+    expect(await core.dispatch("channel.test", { projectId: "p", channelId: "nope" })).toEqual({ ok: false, error: "channel not configured or disabled" });
+    expect(await core.dispatch("channel.probe", { projectId: "p", channelId: "nope", model: "m1" })).toEqual({ ok: false, error: "channel not configured or disabled" });
   });
 });
 

@@ -18,6 +18,7 @@ import type { WorkspaceInfo, SetupProbeRunner } from "@stewart/setup";
 import { DebugLogger, NOOP_DEBUG_SINK, eventEntry, type DebugLevel, type DebugSink } from "@stewart/diagnostics";
 import * as chat from "./handlers/chat.js";
 import * as cfg from "./handlers/config.js";
+import * as channelProbe from "./handlers/channelProbe.js";
 import * as setup from "./handlers/setup.js";
 import * as setupProbe from "./handlers/setupProbe.js";
 import * as qualify from "./handlers/qualify.js";
@@ -182,8 +183,8 @@ export class Core implements CoreCtx {
     "config.get": (p) => cfg.handleConfigGet(this, p),
     "config.reload": (p) => cfg.handleConfigReload(this, p),
     "config.set": (p) => cfg.handleConfigSet(this, p),
-    "channel.test": (p) => setup.handleChannelTest(this, p),
-    "channel.probe": (p) => setup.handleChannelProbe(this, p),
+    "channel.test": (p) => channelProbe.handleChannelTest(this, p),
+    "channel.probe": (p) => channelProbe.handleChannelProbe(this, p),
     "models.refresh": (p) => models.handleModelsRefresh(this, p),
     "setup.recommend": (p) => setup.handleSetupRecommend(this, p),
     "setup.probe.start": (p) => setupProbe.handleSetupProbeStart(this, p),

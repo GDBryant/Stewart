@@ -96,7 +96,7 @@ Two suites write `Qual {passed, at, version, detail?, context?}` records into `c
 
 ### 3d. Setup bench probe
 
-`channel.probe --bench` (`packages/core/src/probeLoop.ts`) runs `nativeLoop` with one synthetic tool and an auto-approve gate; it aborts the turn the moment the probed tool's outcome arrives, so `toolReliability`/`editOk` measure "did the model issue a valid native call" in one round trip; `jsonOk` comes from a plain chat probe. Unknown measurements warn instead of hard-failing recommendations.
+`channel.probe --bench` (`packages/core/src/probeLoop.ts`) runs `nativeLoop` with one synthetic tool and an auto-approve gate; it aborts the turn the moment the probed tool's outcome arrives, so `toolReliability`/`editOk` measure "did the model issue a valid native call" in one round trip; `jsonOk` comes from a plain chat probe. Unknown measurements warn instead of hard-failing recommendations. `handlers/channelProbe.ts` owns the explicit `channel.test`/`channel.probe` routes (listModels sanity, cached caps, bench merge); `handlers/setupProbe.ts` remains the wizard quick runner.
 
 ### 3e. Model refresh (`models.refresh`, `docs/archived_v3/MODEL_REFRESH_PLAN_2026-11-20.md`)
 

@@ -77,3 +77,4 @@ v2 rebuild (now developed on `main`), per `docs/archived_v2/ARCHITECTURE.md`. On
 - 2026-12-01 code-health S3c: `rolesSection.tsx` split — role edit form fields in `RoleEditorForm.tsx`; pure move.
 - 2026-12-01 code-health S4 Setup: `assign.ts` split — shared contracts in `assignTypes.ts`, scoring in `assignScore.ts`, eligibility/selection kept in `assign.ts`; pure move, no API change.
 - 2026-12-01 code-health S4 Tasks: `changes.ts` split — tracker contracts in `changesTypes.ts`, manifest backend in `changesManifest.ts`; pure move, no API change.
+- 2026-12-01 code-health S4 Core: `handlers/setup.ts` split — channel.test/channel.probe handlers in `handlers/channelProbe.ts`; pure move.

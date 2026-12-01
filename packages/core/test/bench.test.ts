@@ -122,5 +122,28 @@ describe("channel.probe bench", () => {
     expect(benched.caps.perf).toBeUndefined();
     expect(chats).toBe(0);
   });
+
+  it("keeps benched perf on a forced unbenched probe", async () => {
+    const { adapter } = fakeChannel([
+      [text("hi"), done(8)],
+      [pingCall, done()],
+      [pingCall, done()],
+      [pingCall, done()],
+      [editCall, done()],
+      [text('{"ok": true, "n": 1}'), done()],
+    ]);
+    const core = benchCore(adapter);
+    await core.attachProject("p", fakeHost());
+    const benched = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "m", bench: true })) as {
+      ok: boolean; caps: { perf?: { benchVersion?: number } };
+    };
+    expect(benched.caps.perf).toBeDefined();
+    expect(benched.caps.perf?.benchVersion).toBe(BENCH_VERSION);
+    const forced = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "m", force: true })) as {
+      ok: boolean; cached: boolean; caps: { perf?: { benchVersion?: number } };
+    };
+    expect(forced).toMatchObject({ ok: true, cached: false });
+    expect(forced.caps.perf).toEqual(benched.caps.perf);
+  });
 });
 

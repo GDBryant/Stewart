@@ -1,13 +1,14 @@
 import { helloSchema, negotiate, PROTOCOL_VERSION, KNOWN_CAPABILITIES } from "@stewart/protocol";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { userCaps, type ModelCaps } from "@stewart/models";
-import { BENCH_VERSION, benchModel, gatherHardware, mergeEscalationIntoSettings, recommendAssignments, SetupSession, type DraftChannelInput, type SetupContext, type SetupSessionDeps } from "@stewart/setup";
+import { userCaps } from "@stewart/models";
+import { BENCH_VERSION, gatherHardware, mergeEscalationIntoSettings, recommendAssignments, SetupSession, type DraftChannelInput, type SetupContext, type SetupSessionDeps } from "@stewart/setup";
 import { errorMessage } from "@stewart/kernel";
 import { CONFIG_FILE_SCHEMAS, rolesFile } from "@stewart/config";
 import { DEFAULT_ROLES_YAML } from "@stewart/roles-skills";
 import type { CoreCtx, ProjectCtx } from "./types.js";
-import { applyChannelSecret, applyProbes, catalogFor, dropChannelSecret, workspaceInfoFor } from "./util.js";
+import { applyChannelSecret, catalogFor, dropChannelSecret, workspaceInfoFor } from "./util.js";
 import { persistAllQualified, withSessionQualified } from "./qualify.js";
+import { handleChannelProbe } from "./channelProbe.js";
 
 function ctxFor(core: CoreCtx, projectId: string): ProjectCtx {
   return core.ctx(projectId);
@@ -155,74 +156,6 @@ export function handleHello(params: unknown): unknown {
   const r = negotiate({ protocol: PROTOCOL_VERSION, capabilities: [...KNOWN_CAPABILITIES] }, hello);
   if (!r.ok) throw new Error(r.error);
   return { protocol: PROTOCOL_VERSION, capabilities: r.capabilities };
-}
-
-export async function handleChannelTest(core: CoreCtx, params: unknown): Promise<unknown> {
-  const p = params as { projectId: string; channelId: string };
-  const ch = core.channelService.get(p.channelId);
-  if (!ch) return { ok: false, error: "channel not configured or disabled" };
-  try {
-    const models = await ch.listModels();
-    const reasoning = await cursoryReasoningCheck(core, ch, { projectId: p.projectId, channelId: p.channelId, models });
-    return reasoning ? { ok: true, models, reasoning } : { ok: true, models };
-  } catch (e) {
-    return { ok: false, error: errorMessage(e) };
-  }
-}
-
-/**
- * One probeCaps call on the first listed model for openai-compatible channels: the probe's reasoning half
- * suggests a request field when the channel has none, or verifies the configured one. Never fails the test.
- */
-async function cursoryReasoningCheck(core: CoreCtx, ch: ProbeChannel, o: { projectId: string; channelId: string; models: string[] }): Promise<{ suggest?: string; control?: boolean } | undefined> {
-  const cfg = core.ctx(o.projectId).config.channels.find((c) => c.id === o.channelId);
-  if (!cfg || cfg.type !== "openai-compatible" || !o.models.length) return undefined;
-  try {
-    const caps = await ch.probeCaps(o.models[0]);
-    const out: { suggest?: string; control?: boolean } = {};
-    if (caps.reasoningSuggest !== undefined) out.suggest = caps.reasoningSuggest;
-    if (caps.reasoningControl !== undefined) out.control = caps.reasoningControl;
-    return Object.keys(out).length ? out : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export async function handleChannelProbe(core: CoreCtx, params: unknown): Promise<unknown> {
-  const p = params as { projectId: string; channelId: string; model: string; force?: boolean; bench?: boolean };
-  const ctx = core.ctx(p.projectId);
-  const ch = core.channelService.get(p.channelId);
-  if (!ch) return { ok: false, error: "channel not configured or disabled" };
-  const cacheKey = `${p.channelId}:${p.model}`;
-  const hit = core.probeCache.get(cacheKey);
-  if (!p.force && hit && (!p.bench || hit.caps.perf?.benchVersion === BENCH_VERSION)) {
-    return { ok: true, caps: hit.caps, probedAt: hit.probedAt, cached: true, catalog: await catalogFor(core, ch, p.model) };
-  }
-  try {
-    const caps = await ch.probeCaps(p.model);
-    const merged = await withBenchPerf(core, ch, { model: p.model, bench: p.bench, caps, prior: hit?.caps.perf });
-    const probedAt = core.clock.now();
-    core.probeCache.set(cacheKey, { caps: merged, probedAt });
-    applyProbes(core, ctx.config);
-    return { ok: true, caps: merged, probedAt, cached: false, catalog: await catalogFor(core, ch, p.model) };
-  } catch (e) {
-    return { ok: false, error: errorMessage(e) };
-  }
-}
-
-type ProbeChannel = NonNullable<ReturnType<CoreCtx["channelService"]["get"]>>;
-
-/** Attaches perf: a fresh bench when requested (skipped for image-gen models), else the prior perf. */
-async function withBenchPerf(
-  core: CoreCtx,
-  ch: ProbeChannel,
-  o: { model: string; bench?: boolean; caps: Partial<ModelCaps>; prior: ModelCaps["perf"] | undefined },
-): Promise<Partial<ModelCaps>> {
-  let perf = o.prior;
-  if (o.bench && o.caps.imageGen !== true) {
-    perf = await benchModel(ch, o.model, core.clock, core.probeLoop).catch(() => perf);
-  }
-  return perf ? { ...o.caps, perf } : o.caps;
 }
 
 type SetupRecommendParams = {
