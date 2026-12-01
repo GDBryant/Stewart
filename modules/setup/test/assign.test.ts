@@ -188,3 +188,94 @@ describe("golden pipeline role profiles", () => {
     expect(scoreAssignments(["builder", "documenter"], [c("x:14b", { tools: "none" })]).unfilled).toHaveLength(2);
   });
 });
+
+describe("scoreAssignments characterization", () => {
+  it("freezes full output for representative rosters", () => {
+    const roster = [c("gemma4:e4b"), c("qwen3:32b", { reasoning: true, tools: "native" })];
+    expect(scoreAssignments(["lead", "auditor"], roster)).toMatchInlineSnapshot(`
+      {
+        "assignments": [
+          {
+            "channel": "c1",
+            "model": "qwen3:32b",
+            "reason": "native tools, reasoning, local/free, agent qualified",
+            "role": "lead",
+            "score": 23,
+            "secondary": {
+              "channel": "c1",
+              "model": "gemma4:e4b",
+            },
+            "source": "rules",
+            "warnings": [
+              "context 32000: long sessions will compact often",
+              "edit ability not measured",
+              "tool reliability not measured",
+            ],
+          },
+          {
+            "channel": "c1",
+            "model": "qwen3:32b",
+            "reason": "fast/cheap, native tools, local/free, agent qualified",
+            "role": "auditor",
+            "score": 13,
+            "secondary": {
+              "channel": "c1",
+              "model": "gemma4:e4b",
+            },
+            "source": "rules",
+            "warnings": [
+              "context 32000 < 32768",
+              "tool reliability not measured",
+            ],
+          },
+        ],
+        "unfilled": [],
+      }
+    `);
+    expect(scoreAssignments(["lead"], [c("gpt-x", { tools: "native", contextTokens: 200_000 }, "openai-compatible")])).toMatchInlineSnapshot(`
+      {
+        "assignments": [
+          {
+            "channel": "c1",
+            "model": "gpt-x",
+            "reason": "native tools, agent qualified",
+            "role": "lead",
+            "score": 22.8,
+            "secondary": undefined,
+            "source": "rules",
+            "warnings": [
+              "edit ability not measured",
+              "tool reliability not measured",
+            ],
+          },
+        ],
+        "unfilled": [],
+      }
+    `);
+    expect(scoreAssignments(["lead"], [c("m:16b", { tools: "none", contextTokens: 2048 })])).toMatchInlineSnapshot(`
+      {
+        "assignments": [],
+        "unfilled": [
+          {
+            "reason": "no model with: tool support",
+            "role": "lead",
+          },
+        ],
+      }
+    `);
+  });
+});
+
+describe("lead primary refusal", () => {
+  const cases: [string, Candidate, string][] = [
+    ["qualification failure", c("x:8b", { qualified: { agent: { passed: false, at: 1, version: 2, context: 32000 } } }), "failed agent qualification"],
+    ["low context", c("x:8b", { contextTokens: 2048 }), "context 2048 < 32000"],
+    ["no tools", c("x:8b", { tools: "none" }), "tool support"],
+    ["failed edit bench", c("x:8b", { tools: "native", perf: { benchedAt: 1, benchVersion: 1, editOk: false } }), "failed edit bench"],
+  ];
+  it.each(cases)("unfilled when %s", (_name, cand, expected) => {
+    const result = scoreAssignments(["lead"], [cand]);
+    expect(result.assignments).toEqual([]);
+    expect(result.unfilled).toEqual([{ role: "lead", reason: expect.stringContaining(expected) }]);
+  });
+});

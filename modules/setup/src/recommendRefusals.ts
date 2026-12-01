@@ -1,4 +1,5 @@
-import { hardRequirementRefusal, type Candidate, type RoleMeta } from "./assign.js";
+import { hardRequirementRefusal } from "./assign.js";
+import type { Candidate, RoleMeta } from "./assignTypes.js";
 
 /** Coerces an untrusted field to a string; anything that is not a string becomes "". */
 export const asStr = (v: unknown): string => (typeof v === "string" ? v : "");

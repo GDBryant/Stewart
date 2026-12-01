@@ -1,6 +1,7 @@
 import type { EffectiveConfig } from "@stewart/roles-skills";
 import type { ChatEvent, ChatRequest } from "@stewart/channels";
-import { scoreAssignments, type Candidate, type RoleMeta, type Unfilled } from "./assign.js";
+import { scoreAssignments } from "./assign.js";
+import type { Candidate, RoleMeta, Unfilled } from "./assignTypes.js";
 import { buildRecommendPrompt } from "./recommendPrompt.js";
 import { asStr, hardRefusal, modelRefusal, roleRefusal } from "./recommendRefusals.js";
 import { blendedCost, costTier, type ModelInfo } from "@stewart/catalog";

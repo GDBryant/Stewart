@@ -1,5 +1,6 @@
 import type { EffectiveConfig } from "@stewart/roles-skills";
-import { ROLE_PROFILES, type Candidate, type scoreAssignments } from "./assign.js";
+import { ROLE_PROFILES, type scoreAssignments } from "./assign.js";
+import type { Candidate } from "./assignTypes.js";
 import type { SetupContext } from "./setupContext.js";
 import { resolveModelProfile } from "@stewart/models";
 

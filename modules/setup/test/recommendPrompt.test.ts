@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadEffectiveConfig } from "@stewart/roles-skills";
 import { buildRecommendPrompt } from "../src/recommendPrompt.js";
-import type { Candidate } from "../src/assign.js";
+import type { Candidate } from "../src/assignTypes.js";
 
 const cfg = () =>
   loadEffectiveConfig(
