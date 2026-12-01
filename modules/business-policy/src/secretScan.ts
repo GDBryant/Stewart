@@ -4,7 +4,8 @@ import { SECRET_ASSIGNMENT, UNINSPECTABLE_INPUT } from "./secretTypes.js";
 import type { TextFormat } from "./types.js";
 
 const MAX_INPUT = 2_000_000;
-const ASSIGN = /(?<![\w$])(["']?[A-Za-z][A-Za-z0-9_.-]*["']?)\s*([:=])/g;
+const MAX_CANDIDATES = 400_000;
+const ASSIGN = /(?<![\w$.])(?<![\w$.]-)(["']?[A-Za-z][A-Za-z0-9_.-]*["']?)\s*([:=])/g;
 const PRIVATE_BEGIN = /-----BEGIN ([A-Z0-9 ]*PRIVATE KEY)-----/g;
 
 const SHAPES: Array<[string, RegExp]> = [
@@ -16,8 +17,63 @@ const SHAPES: Array<[string, RegExp]> = [
   ["JWT", /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g],
   ["bearer token", /\bBearer\s+[A-Za-z0-9._~+/=-]{24,}/g],
   ["authorization header", /\bAuthorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|Token)\s+[A-Za-z0-9._~+/=-]{8,}/gi],
-  ["credentials in URL", /\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s@/]+@/gi],
+  ["credentials in URL", /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:[^\s@/]+@/gi],
 ];
+
+/** Precomputed positions so per-match line work is O(log n) rather than O(line length). */
+interface Doc {
+  text: string;
+  starts: number[];
+  hashes: number[];
+  semis: number[];
+  lines: Map<number, string>;
+}
+
+function positionsOf(text: string, ch: string): number[] {
+  const out: number[] = [];
+  for (let i = text.indexOf(ch); i >= 0; i = text.indexOf(ch, i + 1)) out.push(i);
+  return out;
+}
+
+function makeDoc(text: string): Doc {
+  const starts = [0, ...positionsOf(text, "\n").map((i) => i + 1)];
+  return { text, starts, hashes: positionsOf(text, "#"), semis: positionsOf(text, ";"), lines: new Map() };
+}
+
+/** Index of the first element >= at, or arr.length. */
+function lowerBound(arr: number[], at: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((arr[mid] ?? 0) < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function lineIndex(d: Doc, at: number): number {
+  return Math.max(0, lowerBound(d.starts, at + 1) - 1);
+}
+
+function lineStart(d: Doc, at: number): number {
+  return d.starts[lineIndex(d, at)] ?? 0;
+}
+
+function lineEnd(d: Doc, at: number): number {
+  const next = d.starts[lineIndex(d, at) + 1];
+  return next === undefined ? d.text.length : next - 1;
+}
+
+function lineText(d: Doc, at: number): string {
+  const ls = lineStart(d, at);
+  let line = d.lines.get(ls);
+  if (line === undefined) {
+    line = d.text.slice(ls, lineEnd(d, at));
+    d.lines.set(ls, line);
+  }
+  return line;
+}
 
 function pushShapes(text: string, spans: Span[]): void {
   for (const [kind, re] of SHAPES) {
@@ -34,15 +90,6 @@ function pushKeyBlocks(text: string, spans: Span[]): void {
   }
 }
 
-function lineStart(text: string, at: number): number {
-  return text.lastIndexOf("\n", Math.max(0, at - 1)) + 1;
-}
-
-function lineEnd(text: string, at: number): number {
-  const n = text.indexOf("\n", at);
-  return n < 0 ? text.length : n;
-}
-
 function skipInline(text: string, at: number): number {
   let i = at;
   while (text[i] === " " || text[i] === "\t") i++;
@@ -50,33 +97,34 @@ function skipInline(text: string, at: number): number {
 }
 
 function skipSplitValue(text: string, at: number, format: TextFormat): number {
-  if (format === "env" || format === "properties" || format === "ini") return skipInline(text, at);
+  if (format === "env" || format === "properties" || format === "ini" || format === "yaml") return skipInline(text, at);
   let i = at;
   while (/[\s]/.test(text[i] ?? "")) i++;
   return i;
 }
 
-function quotedEnd(text: string, at: number, quote: string): number {
+function quotedEnd(d: Doc, at: number, quote: string): number {
   let escaped = false;
-  for (let i = at + 1; i < text.length; i++) {
-    const ch = text[i];
+  const limit = quote === "`" ? d.text.length : lineEnd(d, at);
+  for (let i = at + 1; i < limit; i++) {
+    const ch = d.text[i];
     if (escaped) escaped = false;
     else if (ch === "\\") escaped = true;
     else if (ch === quote) return i + 1;
   }
-  return text.length;
+  return limit;
 }
 
 function indentation(line: string): number {
   return line.length - line.trimStart().length;
 }
 
-function yamlBlockEnd(text: string, at: number, keyIndent: number): number {
-  let pos = lineEnd(text, at) + 1;
-  let end = lineEnd(text, at);
-  while (pos < text.length) {
-    const stop = lineEnd(text, pos);
-    const line = text.slice(pos, stop);
+function yamlBlockEnd(d: Doc, at: number, keyIndent: number): number {
+  let pos = lineEnd(d, at) + 1;
+  let end = lineEnd(d, at);
+  while (pos < d.text.length) {
+    const stop = lineEnd(d, pos);
+    const line = d.text.slice(pos, stop);
     if (line.trim() && indentation(line) <= keyIndent) break;
     if (line.trim()) end = stop;
     pos = stop + 1;
@@ -84,66 +132,68 @@ function yamlBlockEnd(text: string, at: number, keyIndent: number): number {
   return end;
 }
 
-function unquotedEnd(text: string, at: number, format: TextFormat): number {
-  const end = lineEnd(text, at);
+function firstWithin(positions: number[], at: number, end: number): number {
+  const p = positions[lowerBound(positions, at)];
+  return p !== undefined && p < end ? p : -1;
+}
+
+function unquotedEnd(d: Doc, at: number, format: TextFormat): number {
+  const end = lineEnd(d, at);
   if (format === "env" || format === "properties" || format === "yaml") {
-    const hash = text.indexOf("#", at);
-    if (hash >= 0 && hash < end) return hash;
+    const hash = firstWithin(d.hashes, at, end);
+    if (hash >= 0) return hash;
   }
   if (format === "ini") {
-    const semi = text.indexOf(";", at);
-    if (semi >= 0 && semi < end) return semi;
+    const semi = firstWithin(d.semis, at, end);
+    if (semi >= 0) return semi;
   }
   return end;
 }
 
-function parseValue(text: string, at: number, ctx: AssignmentContext): ParsedValue {
-  const start = skipSplitValue(text, at, ctx.format);
-  const ch = text[start];
+function parseValue(d: Doc, at: number, ctx: AssignmentContext): ParsedValue {
+  const start = skipSplitValue(d.text, at, ctx.format);
+  const ch = d.text[start];
   if (ch === '"' || ch === "'" || ch === "`") {
-    const end = quotedEnd(text, start, ch);
-    return { raw: text.slice(start + 1, Math.max(start + 1, end - 1)), end, quoted: true };
+    const end = quotedEnd(d, start, ch);
+    return { raw: d.text.slice(start + 1, Math.max(start + 1, end - 1)), end, quoted: true };
   }
   if (ctx.format === "yaml" && (ch === "|" || ch === ">")) {
-    const end = yamlBlockEnd(text, start, ctx.keyIndent);
-    return { raw: text.slice(start, end), end, quoted: false };
+    const end = yamlBlockEnd(d, start, ctx.keyIndent);
+    return { raw: d.text.slice(start, end), end, quoted: false };
   }
-  const end = unquotedEnd(text, start, ctx.format);
-  return { raw: text.slice(start, end), end, quoted: false };
+  const end = unquotedEnd(d, start, ctx.format);
+  return { raw: d.text.slice(start, end), end, quoted: false };
 }
 
-function assignmentContext(text: string, m: RegExpMatchArray, sep: string, format: TextFormat): AssignmentContext {
-  const start = m.index ?? 0;
-  const ls = lineStart(text, start);
-  const le = lineEnd(text, start);
-  const line = text.slice(ls, le);
-  return { line, sep, format, keyIndent: indentation(line) };
-}
-
-function assignmentSpan(text: string, m: RegExpMatchArray, format: TextFormat): Span | undefined {
+function assignmentSpan(d: Doc, m: RegExpMatchArray, format: TextFormat): Span | undefined {
   const key = (m[1] ?? "").replace(/^["']|["']$/g, "");
   if (!credentialKey(key)) return undefined;
-  const sep = m[2] ?? "=";
-  const valueAt = (m.index ?? 0) + m[0].length;
-  const ctx = assignmentContext(text, m, sep, format);
-  const parsed = parseValue(text, valueAt, ctx);
+  const at = m.index ?? 0;
+  const line = lineText(d, at);
+  const ctx: AssignmentContext = { line, sep: m[2] ?? "=", format, keyIndent: indentation(line) };
+  const valueAt = at + m[0].length;
+  const parsed = parseValue(d, valueAt, ctx);
   if (!secretValue(parsed.raw, parsed.quoted, ctx)) return undefined;
-  return { start: m.index ?? 0, end: Math.max(parsed.end, valueAt), kind: SECRET_ASSIGNMENT };
+  return { start: at, end: Math.max(parsed.end, valueAt), kind: SECRET_ASSIGNMENT };
 }
 
-function pushAssignments(text: string, format: TextFormat, spans: Span[]): void {
-  for (const m of text.matchAll(ASSIGN)) {
-    const hit = assignmentSpan(text, m, format);
+/** Returns false when the candidate budget is exhausted. */
+function pushAssignments(d: Doc, format: TextFormat, spans: Span[]): boolean {
+  let seen = 0;
+  for (const m of d.text.matchAll(ASSIGN)) {
+    if (++seen > MAX_CANDIDATES) return false;
+    const hit = assignmentSpan(d, m, format);
     if (hit) spans.push(hit);
   }
+  return true;
 }
 
-/** Linear bounded credential detector; spans are half-open UTF-16 offsets. */
+/** Bounded credential detector; spans are half-open UTF-16 offsets. */
 export function detectSecrets(text: string, format: TextFormat): Detection {
   if (text.length > MAX_INPUT) return { uninspectable: UNINSPECTABLE_INPUT };
   const spans: Span[] = [];
   pushKeyBlocks(text, spans);
   pushShapes(text, spans);
-  pushAssignments(text, format, spans);
+  if (!pushAssignments(makeDoc(text), format, spans)) return { uninspectable: UNINSPECTABLE_INPUT };
   return { spans };
 }

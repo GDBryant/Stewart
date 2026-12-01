@@ -24,7 +24,7 @@ Cross-IDE AI assistant (v2 rebuild): shared TS core, VS Code + JetBrains hosts, 
 
 Active plans:
 - ACP channel plan (proposed): `docs/ACP_CHANNEL_PLAN.md` — generic Agent Client Protocol channel/engine (`devin acp` first target); spike questions, file checklist, test plan.
-- Secret policy refactor (proposed): `docs/SECRET_POLICY_REFACTOR_PLAN.md` — line-level redaction, persistent agent context, and detector overhaul.
+- Secret policy refactor (built, gaps open): `docs/SECRET_POLICY_REFACTOR_PLAN.md` — line-level redaction, persistent agent context, detector overhaul; buildable design spec: `docs/SECRET_POLICY_DESIGN.md`.
 
 `docs/ai_docs/` — living as-built docs:
 - Architecture now: `docs/ai_docs/ARCHITECTURE_NOW.md` — living description of the code as built (modules, run paths, model facts, gaps). Always kept current.

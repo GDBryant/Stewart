@@ -32,18 +32,36 @@ function marker(format: TextFormat): string {
   return "[Stewart: secret redacted]";
 }
 
+/** Index of the last line starting at or before `at`. */
+function lineAt(lines: Line[], at: number): number {
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((lines[mid]?.start ?? 0) <= at) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function hitLines(lines: Line[], spans: Span[]): Set<number> {
+  const hit = new Set<number>();
+  for (const span of spans) {
+    for (let i = lineAt(lines, span.start); i < lines.length && (lines[i] as Line).start < Math.max(span.end, span.start + 1); i++) {
+      if (intersects(lines[i] as Line, span)) hit.add(i);
+    }
+  }
+  return hit;
+}
+
 /** Replace every line touched by a span once, preserving clean lines, indentation, line count and terminators. */
 export function renderRedacted(text: string, spans: Span[], format: TextFormat): { text: string; count: number } {
   const lines = linesOf(text);
-  const hit = new Set<number>();
-  for (const span of spans) lines.forEach((line, i) => {
-    if (intersects(line, span)) hit.add(i);
-  });
+  const hit = hitLines(lines, spans);
   if (!hit.size) return { text, count: 0 };
-  let out = "";
+  const parts: string[] = [];
   for (const [i, line] of lines.entries()) {
-    if (!hit.has(i)) out += text.slice(line.start, line.end);
-    else out += line.indent + marker(format) + text.slice(line.contentEnd, line.end);
+    parts.push(hit.has(i) ? line.indent + marker(format) + text.slice(line.contentEnd, line.end) : text.slice(line.start, line.end));
   }
-  return { text: out, count: hit.size };
+  return { text: parts.join(""), count: hit.size };
 }

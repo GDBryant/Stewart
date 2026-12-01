@@ -1,29 +1,9 @@
-import type { Json, TextFormat, ToolSpec } from "@stewart/kernel";
+import type { Json, ToolSpec } from "@stewart/kernel";
 import { isSourceFile } from "@stewart/code-health";
-import { MAX_FILE_BYTES, MAX_FIND_RESULTS, MAX_SEARCH_RESULTS, type ProjectPaths } from "./projectPaths.js";
+import { MAX_FILE_BYTES, MAX_FIND_RESULTS, type ProjectPaths } from "./projectPaths.js";
 import { arg, optBool, optInt, schema, str, int, bool, ProjectTool } from "./toolBase.js";
 import type { ToolExecCtx } from "./types.js";
-
-
-const FORMAT_BY_EXT: Record<string, TextFormat> = { env: "env", yaml: "yaml", yml: "yaml", json: "json", properties: "properties", ini: "ini" };
-
-function formatForPath(path: string): TextFormat {
-  const base = path.split("/").pop() ?? path;
-  if (base === ".env" || base.startsWith(".env.")) return "env";
-  const ext = base.includes(".") ? base.split(".").pop()?.toLowerCase() ?? "" : "";
-  return FORMAT_BY_EXT[ext] ?? (isSourceFile(path, { includeTests: true }) ? "source" : "unknown");
-}
-
-function projectFileText(content: string, path: string, ctx?: ToolExecCtx): string {
-  if (!ctx?.projectText) return content;
-  const out = ctx.projectText(content, formatForPath(path));
-  if (out.status === "uninspectable") throw new Error("file content could not be inspected safely");
-  return out.text;
-}
-
-function isBinary(text: string): boolean {
-  return text.slice(0, 8192).includes("\0");
-}
+import { contentLines, isBinary, projectFileText } from "./textScan.js";
 
 function globStar(glob: string, i: number): { re: string; next: number } {
   if (glob[i + 1] === "*") {
@@ -96,12 +76,6 @@ export class ReadFile extends ProjectTool {
     }
     return lines.slice(start - 1, Math.min(end, lines.length)).map((l, i) => `${start + i}: ${l}`).join("\n");
   }
-}
-
-function contentLines(content: string): string[] {
-  const lines = content.split("\n");
-  if (lines[lines.length - 1] === "") lines.pop();
-  return lines;
 }
 
 function findMatcher(glob: string): RegExp {
@@ -178,81 +152,6 @@ export class ListCodeFiles extends ProjectTool {
     if (entries.length > MAX_FIND_RESULTS) shown.push(`[${entries.length - MAX_FIND_RESULTS} more]`);
     return shown.length === 0 ? "no source files" : shown.join("\n");
   }
-}
-
-function queryRegex(query: string, useRegex: boolean): RegExp | null {
-  if (!useRegex) return null;
-  try {
-    return new RegExp(query);
-  } catch (e) {
-    throw new Error(`invalid regex: ${e instanceof Error ? e.message : e}`);
-  }
-}
-
-interface ScanOpts {
-  rel: string;
-  content: string;
-  query: string;
-  regex: RegExp | null;
-  max: number;
-}
-
-/** Appends matching `rel:line: text` rows to `results` up to `max`; returns how many matches did not fit. */
-function scanContent(o: ScanOpts, results: string[]): number {
-  let overflow = 0;
-  contentLines(o.content).forEach((line, i) => {
-    const hit = o.regex ? o.regex.test(line) : line.includes(o.query);
-    if (hit) {
-      if (results.length < o.max) results.push(`${o.rel}:${i + 1}: ${line}`);
-      else overflow++;
-    }
-  });
-  return overflow;
-}
-
-export class Search extends ProjectTool {
-  spec: ToolSpec = {
-    name: "Search",
-    description: "Search file contents in the project",
-    parameters: schema({ query: str, regex: bool, path: str, max_results: int }, ["query"]),
-  };
-  requiresApproval = false;
-
-  async execute(args: Json): Promise<string> {
-    const query = arg(args, "query");
-    const regex = queryRegex(query, optBool(args, "regex"));
-    const dir = args["path"] !== undefined ? await this.paths.resolveRead(arg(args, "path")) : ".";
-    if (!(await this.paths.exists(dir))) throw new Error(`file not found: ${dir}`);
-    const max = Math.min(Math.max(optInt(args, "max_results") ?? MAX_SEARCH_RESULTS, 1), MAX_SEARCH_RESULTS);
-    const { results, overflow } = await searchTree(this.paths, { dir, query, regex, max });
-    if (overflow > 0) results.push(`[${overflow} more]`);
-    return results.length === 0 ? "no matches" : results.join("\n");
-  }
-}
-
-async function searchTree(
-  paths: ProjectPaths,
-  o: { dir: string; query: string; regex: ReturnType<typeof queryRegex>; max: number },
-): Promise<{ results: string[]; overflow: number }> {
-  const results: string[] = [];
-  let overflow = 0;
-  const listed = await paths.list(o.dir).catch(() => [] as string[]);
-  const files = listed.length === 0 && o.dir !== "." ? [o.dir] : listed;
-  for (const rel of files) {
-    if (results.length >= o.max) {
-      overflow++;
-      continue;
-    }
-    try {
-      const st = await paths.stat(rel);
-      if (st.size > MAX_FILE_BYTES) continue;
-      const { content } = await paths.read(rel);
-      if (isBinary(content)) continue;
-      overflow += scanContent({ rel, content, query: o.query, regex: o.regex, max: o.max }, results);
-    } catch {
-    }
-  }
-  return { results, overflow };
 }
 
 export class GetProblems extends ProjectTool {

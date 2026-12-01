@@ -1,8 +1,8 @@
 import type { ChatMessage, ToolCall } from "@stewart/kernel";
 import { categoryOf } from "@stewart/permissions";
 import { BusinessPolicyError, claudeChildEnv, nodeSpawn, type SpawnedProc } from "@stewart/channels";
-import { inspectCall, sanitizeText } from "@stewart/business-policy";
-import { screenTurn } from "./claudePolicy.js";
+import { inspectCall, OMITTED_CALL_NOTE } from "@stewart/business-policy";
+import { dropCliContext, policyOn, refusedCallNotice, safeText, screenTurn, stampCliSession, trustCliContext } from "./claudePolicy.js";
 import { noticesOf } from "./policyNotice.js";
 import type { ClaudeCodeDeps, Engine, EngineEvent, EngineTurn } from "./types.js";
 import { mcpConfigArg, startMcp, type McpHandle } from "./mcp.js";
@@ -19,19 +19,9 @@ function err(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function policyOn(turn: EngineTurn): boolean {
-  return turn.channel.policyRules.includes("passwords");
-}
-
-function safeText(turn: EngineTurn, text: string): string {
-  if (!policyOn(turn)) return text;
-  const out = sanitizeText(text);
-  return out.status === "uninspectable" ? "[output withheld by business policy: passwords]" : out.text;
-}
-
-function toolUseCall(a: Attempt, b: Obj, calls: ToolCall[]): EngineEvent | null {
+function toolUseCall(a: Attempt, b: Obj, calls: ToolCall[]): EngineEvent {
   const call = { id: str(b.id) ?? `call_${calls.length}`, name: str(b.name) ?? "unknown", arguments: obj(b.input) ?? {} };
-  if (policyOn(a.turn) && inspectCall(call.arguments).status !== "clean") return null;
+  if (policyOn(a.turn) && inspectCall(call.arguments).status !== "clean") return refusedCallNotice(a.turn);
   calls.push(call);
   a.pending.set(call.id, { name: call.name, input: call.arguments });
   const preview = previewFor(call.name, call.arguments, a.turn.cwd);
@@ -48,8 +38,9 @@ function textBlock(mid: string | undefined, a: Attempt, b: Obj): { evs: EngineEv
 
 function assistantBlock(mid: string | undefined, a: Attempt, b: Obj, calls: ToolCall[]): { evs: EngineEvent[]; text: string } {
   if (b.type === "tool_use") {
+    const before = calls.length;
     const ev = toolUseCall(a, b, calls);
-    return { evs: ev ? [ev] : [], text: "" };
+    return { evs: [ev], text: calls.length === before ? `${OMITTED_CALL_NOTE}\n` : "" };
   }
   return textBlock(mid, a, b);
 }
@@ -72,20 +63,28 @@ function emitAssistant(a: Attempt, j: Obj): EngineEvent[] {
   return evs;
 }
 
+/** A result for a call policy refused (never registered as pending) must not reach the transcript. */
+function orphanResult(a: Attempt, id: string): boolean {
+  return policyOn(a.turn) && !a.pending.has(id);
+}
+
 function toolResultBlock(a: Attempt, b: Obj, tr: Obj | undefined): EngineEvent[] {
   if (b.type !== "tool_result") return [];
   const id = str(b.tool_use_id) ?? "";
   const isErr = b.is_error === true;
+  if (orphanResult(a, id)) return [];
   const text = safeText(a.turn, resultText(b));
   a.turn.transcript.push({ role: "tool", toolCallId: id, content: text });
   const evs: EngineEvent[] = [{ kind: "tool.outcome", callId: id, ok: !isErr, summary: text.split("\n")[0].slice(0, 200) }];
   const p = a.pending.get(id);
   if (p) watchLoop(a, { name: p.name, args: p.input, ok: !isErr, result: text });
-  if (p && FILE_TOOLS.has(p.name)) {
-    const fp = str(tr?.filePath) ?? str(p.input.file_path) ?? str(p.input.notebook_path) ?? "";
-    evs.push({ kind: "write", record: { path: relPath(a.turn.cwd, fp), ok: !isErr, message: isErr ? text : undefined } });
-  }
+  if (p && FILE_TOOLS.has(p.name)) evs.push(writeEvent(a, p.input, tr, { isErr, text }));
   return evs;
+}
+
+function writeEvent(a: Attempt, input: Obj, tr: Obj | undefined, r: { isErr: boolean; text: string }): EngineEvent {
+  const fp = str(tr?.filePath) ?? str(input.file_path) ?? str(input.notebook_path) ?? "";
+  return { kind: "write", record: { path: relPath(a.turn.cwd, fp), ok: !r.isErr, message: r.isErr ? r.text : undefined } };
 }
 
 /** Feed the loop guard; on a trip, interrupt the CLI (the attempt then finishes as loop_guard). */
@@ -151,7 +150,10 @@ function emitResult(a: Attempt, j: Obj): EngineEvent[] {
 async function* handleLine(a: Attempt, j: Obj): AsyncGenerator<EngineEvent, boolean> {
   if (j.type === "system") {
     observeSystem(a.obs, j);
-    if (j.subtype === "init" && typeof j.session_id === "string") a.turn.state.cliSessionId = j.session_id;
+    if (j.subtype === "init" && typeof j.session_id === "string") {
+      a.turn.state.cliSessionId = j.session_id;
+      stampCliSession(a.turn, j.session_id);
+    }
   } else if (j.type === "assistant") {
     yield* emitAssistant(a, j);
   } else if (j.type === "user") {
@@ -254,6 +256,7 @@ async function* runClaude(turn: EngineTurn, deps: ClaudeCodeDeps): AsyncGenerato
     yield { kind: "finished", reason: "cancelled" };
     return;
   }
+  trustCliContext(turn);
   const obs: ClaudeObs = { cliSessionId: str(turn.state.cliSessionId), compacted: false };
   for (let attempt = 0; attempt < 2; attempt++) {
     const sc = screening(turn, attempt === 0);
@@ -270,7 +273,7 @@ async function* runClaude(turn: EngineTurn, deps: ClaudeCodeDeps): AsyncGenerato
       if (post.ev) yield post.ev;
       break;
     }
-    if (post.dropSession) delete turn.state.cliSessionId;
+    if (post.dropSession) dropCliContext(turn.state);
   }
   turn.state.cliSeen = turn.transcript.length;
 }

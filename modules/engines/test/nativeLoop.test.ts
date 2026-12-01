@@ -737,4 +737,23 @@ describe("secret policy integration", () => {
     expect(JSON.stringify(t.transcript)).not.toContain("hunter2");
     expect(t.transcript[2].content).toContain("[Stewart: secret redacted]");
   });
+
+  it("skips the format-blind rescan for output a tool already projected", async () => {
+    const mk = (projected: boolean): Tool => ({
+      spec: { name: "ReadFile", description: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } },
+      requiresApproval: false,
+      execute: async (_a, _p, _s, ctx) => {
+        if (projected && ctx) ctx.projected = true;
+        return "12: const token = response;";
+      },
+    });
+    const run = async (projected: boolean) => {
+      const ch = policyChannel([[{ kind: "tool_calls", calls: [call("ReadFile", { path: "a.ts" }, "r")] }, { kind: "done" }], [{ kind: "text", text: "done" }, { kind: "done" }]]);
+      const t = turn({ channel: ch, tools: new ToolRegistry([mk(projected)]) });
+      await collect(nativeLoop.run(t));
+      return t.transcript[2].content;
+    };
+    expect(await run(true)).toBe("12: const token = response;");
+    expect(await run(false)).toContain("[Stewart: secret redacted]");
+  });
 });

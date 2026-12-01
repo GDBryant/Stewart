@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@stewart/kernel";
-import { applyOutbound } from "@stewart/business-policy";
+import { applyOutbound, sanitizeText } from "@stewart/business-policy";
 import { BusinessPolicyError } from "@stewart/channels";
 import { unseenRange } from "./claudeLines.js";
 import { noticesOf, redactBlocked } from "./policyNotice.js";
@@ -32,4 +32,55 @@ export function screenTurn(turn: EngineTurn): Screened {
   const withheld = out.withheld.filter(live);
   const redacted = out.redacted.filter(live);
   return { turn: { ...turn, transcript: out.messages.slice(1) }, events: [...noticesOf(channel, "redacted", redacted), ...noticesOf(channel, "withheld", withheld)] };
+}
+
+/** State key of the stamp marking the CLI context as screened under `passwords` (bound to CLI session + channel). */
+const STAMP = "cliPasswords";
+
+interface PasswordsStamp {
+  session: string;
+  channel: string;
+}
+
+const passwordsOn = (turn: EngineTurn): boolean => turn.channel.policyRules.includes("passwords");
+
+/** Forget the CLI session, what it saw, and its passwords stamp (all three together). */
+export function dropCliContext(state: Record<string, unknown>): void {
+  delete state.cliSessionId;
+  delete state.cliSeen;
+  delete state[STAMP];
+}
+
+/**
+ * With `passwords` on, a CLI context without a stamp for this session and channel is unscreened: drop it so the attempt
+ * starts a fresh CLI session with a recap of the sanitized transcript. With the rule off the stamp is no longer trusted.
+ */
+export function trustCliContext(turn: EngineTurn): void {
+  if (!passwordsOn(turn)) {
+    delete turn.state[STAMP];
+    return;
+  }
+  const s = turn.state[STAMP] as Partial<PasswordsStamp> | undefined;
+  if (s?.session !== undefined && s.session === turn.state.cliSessionId && s.channel === turn.channel.cfg.id) return;
+  dropCliContext(turn.state);
+}
+
+/** Bind the stamp to the CLI session the init event reported (only while `passwords` is on). */
+export function stampCliSession(turn: EngineTurn, session: string): void {
+  if (passwordsOn(turn)) turn.state[STAMP] = { session, channel: turn.channel.cfg.id } satisfies PasswordsStamp;
+  else delete turn.state[STAMP];
+}
+
+export function policyOn(turn: EngineTurn): boolean {
+  return turn.channel.policyRules.includes("passwords");
+}
+
+export function safeText(turn: EngineTurn, text: string): string {
+  if (!policyOn(turn)) return text;
+  const out = sanitizeText(text);
+  return out.status === "uninspectable" ? "[output withheld by business policy: passwords]" : out.text;
+}
+
+export function refusedCallNotice(turn: EngineTurn): EngineEvent {
+  return { kind: "policy.notice", channel: turn.channel.cfg.id, rule: "passwords", action: "blocked", where: "tool", msgIndex: turn.transcript.length + 1 };
 }

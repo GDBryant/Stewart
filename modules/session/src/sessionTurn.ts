@@ -7,7 +7,10 @@ import { RunLedger } from "@stewart/ledger";
 import { HealthBatches, ProjectPaths, projectTools, ToolRegistry } from "@stewart/tools";
 import { engineFor as defaultEngineFor } from "@stewart/engines";
 import { changeTracker, type ChangeTracker } from "@stewart/tasks";
+import type { RunEvent } from "@stewart/protocol";
 import { systemPrompt } from "./lead.js";
+import { screenCanonical } from "./policyScreen.js";
+import type { ManagedChannel } from "@stewart/channels";
 import { askUserTool, loadSkillTool, setCheckTool, type Declared } from "./sessionTools.js";
 import { ChildRunner } from "./child.js";
 import { PlanRunner } from "./plan.js";
@@ -105,7 +108,7 @@ export async function task(env: TurnEnv, w: TurnWork, o: { goal: string; contrac
       run: w.rs,
       beforeModelTurn: async (agent: AgentDef, ctx?: { measured?: { tokens: number; len: number } }) => {
         const did = await compact(env, w, agent, { config, measured: ctx?.measured });
-        return drainSteers(w) || did;
+        return drainSteers(w, env.channelFor(agent.channel), (ev) => env.bus.emit(ev)) || did;
       },
       onStep: w.stepSave,
       ...(o.baseline ? { baseline: o.baseline } : {}),
@@ -117,11 +120,12 @@ export async function task(env: TurnEnv, w: TurnWork, o: { goal: string; contrac
 }
 
 /** Move accepted steers into the transcript as marked user guidance, effective at the next model turn; persists itself. */
-function drainSteers(w: TurnWork): boolean {
+function drainSteers(w: TurnWork, channel: ManagedChannel, emit: (ev: RunEvent) => void): boolean {
   if (!w.rs.steers.length) return false;
   for (const s of w.rs.steers.splice(0)) {
     w.transcript.push({ role: "user", content: `${STEWART_GUIDANCE_MARKER}${s.text}`, ...(s.images?.length ? { images: s.images } : {}) });
   }
+  for (const ev of screenCanonical(w.transcript, channel)) emit({ ...ev, runId: w.runId, roleId: w.lead.id } as RunEvent);
   w.stepSave();
   return true;
 }

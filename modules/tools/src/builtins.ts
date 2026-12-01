@@ -1,7 +1,8 @@
 import type { HostPort } from "@stewart/kernel";
 import type { ProjectPaths } from "./projectPaths.js";
 import { ToolRegistry } from "./types.js";
-import { FindFiles, GetProblems, ListCodeFiles, ReadFile, Search } from "./fsRead.js";
+import { FindFiles, GetProblems, ListCodeFiles, ReadFile } from "./fsRead.js";
+import { Search } from "./fsSearch.js";
 import { CodeMetrics } from "./codeMetrics.js";
 import { ApplyPatch, EditFile, WriteFile } from "./fsWrite.js";
 import { GetDiff, RunTerminal } from "./process.js";

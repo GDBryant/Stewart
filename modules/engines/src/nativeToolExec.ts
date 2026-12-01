@@ -1,7 +1,7 @@
 import type { ChatMessage, ToolCall } from "@stewart/kernel";
 import { errorMessage } from "@stewart/kernel";
 import { categoryOf, type ToolPreview } from "@stewart/permissions";
-import { outcomeMessage, type Tool, type ToolOutcome } from "@stewart/tools";
+import { outcomeMessage, type Tool, type ToolExecCtx, type ToolOutcome } from "@stewart/tools";
 import { sanitizeText } from "@stewart/business-policy";
 import type { EngineEvent, EngineTurn } from "./types.js";
 import { capOutput, outputCap } from "./outputCap.js";
@@ -33,11 +33,11 @@ async function previewOf(tool: Tool, call: ToolCall): Promise<{ preview: ToolPre
   }
 }
 
-interface ExecReq { tool: Tool; call: ToolCall; preview: ToolPreview | null; signal: AbortSignal }
+interface ExecReq { tool: Tool; call: ToolCall; preview: ToolPreview | null; signal: AbortSignal; ctx: ToolExecCtx }
 
 async function execWithTimeout(turn: EngineTurn, req: ExecReq) {
-  const { tool, call, preview, signal } = req;
-  const exec = tool.execute(call.arguments, preview, signal, { projectText: projector(turn) });
+  const { tool, call, preview, signal, ctx } = req;
+  const exec = tool.execute(call.arguments, preview, signal, ctx);
   if (tool.awaitsUser || tool.noTimeout) return exec;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -62,9 +62,9 @@ function projected(turn: EngineTurn, text: string): { text?: string; failure?: s
   return out.status === "uninspectable" ? { failure: "tool output could not be inspected safely" } : { text: out.text };
 }
 
-function outcomeSuccess(turn: EngineTurn, call: ToolCall, out: string | { text: string; images?: string[] }): ToolOutcome {
+function outcomeSuccess(turn: EngineTurn, call: ToolCall, out: string | { text: string; images?: string[] }, ctx: ToolExecCtx): ToolOutcome {
   const raw = typeof out === "string" ? out : out.text;
-  const safe = projected(turn, raw);
+  const safe = ctx.projected ? { text: raw } : projected(turn, raw);
   if (safe.failure) return { kind: "failure", message: safe.failure };
   const text = safe.text ?? "";
   const dup = readGuards.get(turn)?.check(call, text, turn.transcript);
@@ -83,8 +83,9 @@ async function invoke(turn: EngineTurn, call: ToolCall, tool: Tool, preview: Too
     if (d.kind === "rejected") return { kind: "rejected", reason: d.reason };
   }
   try {
-    const out = await execWithTimeout(turn, { tool, call, preview, signal: turn.signal });
-    return outcomeSuccess(turn, call, out);
+    const ctx: ToolExecCtx = { projectText: projector(turn) };
+    const out = await execWithTimeout(turn, { tool, call, preview, signal: turn.signal, ctx });
+    return outcomeSuccess(turn, call, out, ctx);
   } catch (e) {
     return outcomeFailure(turn, e);
   }

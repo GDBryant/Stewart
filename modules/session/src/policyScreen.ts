@@ -1,4 +1,4 @@
-import type { ManagedChannel } from "@stewart/channels";
+import { BusinessPolicyError, type ManagedChannel } from "@stewart/channels";
 import { applyOutbound, sanitizeText, type Violation } from "@stewart/business-policy";
 import type { ChatMessage } from "@stewart/kernel";
 import type { EngineEvent } from "@stewart/engines";
@@ -31,11 +31,15 @@ export function screenCanonical(transcript: ChatMessage[], channel: ManagedChann
 }
 
 /** Sanitize non-transcript prompt text under the active channel policy. */
-export function screenSystemText(system: string, channel: ManagedChannel): { system: string; events: Notice[] } {
+export function screenSystemText(system: string, channel: ManagedChannel): { system: string; events: Notice[]; error?: string } {
   if (!channel.policyRules.includes("passwords")) return { system, events: [] };
   const out = sanitizeText(system);
   if (out.status === "clean") return { system, events: [] };
-  const safe = out.status === "redacted" ? out.text : "[message withheld by business policy: passwords]";
-  const hint = out.status === "redacted" ? out.kinds[0] ?? "secret" : "payload could not be inspected";
+  if (out.status === "uninspectable") {
+    const v: Violation = { rule: "passwords", where: "system", msgIndex: 0, hint: "payload could not be inspected" };
+    const event = notice(channel.cfg.id, "blocked", v);
+    return { system: "[message withheld by business policy: passwords]", events: [event], error: new BusinessPolicyError(channel.cfg.id, [v]).message };
+  }
+  const safe = out.text;
   return { system: safe, events: [{ kind: "policy.notice", channel: channel.cfg.id, rule: "passwords", action: "redacted", where: "system", msgIndex: 0 }] };
 }

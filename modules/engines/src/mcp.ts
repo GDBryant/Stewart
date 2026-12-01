@@ -2,7 +2,7 @@ import http from "node:http";
 import { randomBytes } from "node:crypto";
 import { STEWART_VERSION, type Json, type ToolCall } from "@stewart/kernel";
 import type { ApproveFn } from "@stewart/permissions";
-import type { Tool, ToolRegistry } from "@stewart/tools";
+import type { Tool, ToolExecCtx, ToolRegistry } from "@stewart/tools";
 import { inspectCall, sanitizeText } from "@stewart/business-policy";
 
 export interface McpHandle {
@@ -40,13 +40,18 @@ async function gateCall(tool: Tool, call: ToolCall, ctx: McpCtx): Promise<{ prev
   return d.kind === "approved" ? { preview } : { preview, denied: `rejected: ${d.reason}` };
 }
 
+function safeMsg(text: string): string {
+  const s = sanitizeText(text);
+  return s.status === "uninspectable" ? "error could not be inspected safely" : s.text;
+}
+
 async function callTool(reg: ToolRegistry, params: Record<string, unknown> | undefined, ctx: McpCtx): Promise<string> {
   const name = String(params?.name ?? "");
   const args = (params?.arguments ?? {}) as Json;
   const call = { id: `mcp_${name}`, name, arguments: args };
-  const bad = reg.validate(call);
-  if (bad) return toolError(bad);
   if (ctx.passwords && inspectCall(args).status !== "clean") return toolError("tool call omitted by business policy: passwords");
+  const bad = reg.validate(call);
+  if (bad) return toolError(ctx.passwords ? safeMsg(bad) : bad);
   return executeMcpTool(reg.find(name)!, call, ctx);
 }
 
@@ -54,14 +59,15 @@ async function executeMcpTool(tool: Tool, call: ToolCall, ctx: McpCtx): Promise<
   try {
     const { preview, denied } = await gateCall(tool, call, ctx);
     if (denied) return toolError(denied);
-    const out = await tool.execute(call.arguments, preview, ctx.signal, ctx.passwords ? { projectText: sanitizeText } : undefined);
+    const exec: ToolExecCtx = { projectText: ctx.passwords ? sanitizeText : undefined };
+    const out = await tool.execute(call.arguments, preview, ctx.signal, exec);
     const raw = typeof out === "string" ? out : out.text;
-    const safe = ctx.passwords ? sanitizeText(raw) : { status: "clean" as const, text: raw, kinds: [] };
+    const safe = ctx.passwords && !exec.projected ? sanitizeText(raw) : { status: "clean" as const, text: raw, kinds: [] };
     if (safe.status === "uninspectable") return toolError("tool output could not be inspected safely");
     return JSON.stringify({ content: [{ type: "text", text: safe.text }], isError: false });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    return JSON.stringify({ content: [{ type: "text", text: msg }], isError: true });
+    return JSON.stringify({ content: [{ type: "text", text: ctx.passwords ? safeMsg(msg) : msg }], isError: true });
   }
 }
 

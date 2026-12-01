@@ -9,6 +9,8 @@ export { checkReadOnlyCommand, roleIsReadOnly, PATH_TOOLS } from "./policy.js";
 export interface ToolExecCtx {
   /** Request-scoped agent-facing text projection; tools must not retain it. */
   projectText?: TextProjector;
+  /** Set by a tool once its returned text was built from projected (already screened) text, so callers skip a format-blind rescan. */
+  projected?: boolean;
 }
 
 export interface Tool {
@@ -177,9 +179,9 @@ function guardRole(tool: Tool, role: RoleDef): Tool {
       check(args);
       return basePreview ? basePreview(args) : null;
     },
-    async execute(args: Json, preview: ToolPreview | null, signal: AbortSignal): Promise<string | { text: string; images?: string[] }> {
+    async execute(args: Json, preview: ToolPreview | null, signal: AbortSignal, ctx?: ToolExecCtx): Promise<string | { text: string; images?: string[] }> {
       check(args);
-      return baseExec(args, preview, signal);
+      return baseExec(args, preview, signal, ctx);
     },
   };
 }

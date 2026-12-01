@@ -3,7 +3,7 @@ import { questionPrompt } from "@stewart/interaction";
 import { agentContext, eligibleChain, effectiveEffort } from "@stewart/roles-skills";
 import { maybeDivert } from "./divert.js";
 import { heavyFirst } from "./heavyAgent.js";
-import { engineFor as defaultEngineFor } from "@stewart/engines";
+import { engineFor as defaultEngineFor, type EngineTurn } from "@stewart/engines";
 import { failureText, healthRepairInstruction, type Baseline, type CheckResult } from "@stewart/tasks";
 import { ToolRegistry } from "@stewart/tools";
 import { abortRace, AbortedRun, err, lastReply, newTaskState, type FinishReason, type TaskState } from "./turnState.js";
@@ -24,29 +24,30 @@ export function turnsFor(spec: Pick<TaskSpec, "maxTurns" | "role">, repair: bool
   return budget >= UNBOUNDED_TURNS ? Number.POSITIVE_INFINITY : budget;
 }
 
-async function preparePolicy(c: Ctx, agent: AgentDef, channel: ReturnType<TaskDeps["channelFor"]>): Promise<string> {
+async function preparePolicy(c: Ctx, agent: AgentDef, channel: ReturnType<TaskDeps["channelFor"]>): Promise<{ system: string; error?: string }> {
   const { spec } = c;
   const events = screenCanonical(spec.transcript, channel);
   const sys = screenSystemText(await spec.system(), channel);
   events.push(...sys.events);
   for (const ev of events) await onEvent(ev, c, agent);
   await spec.onStep?.();
-  return sys.system;
+  return { system: sys.system, error: sys.error };
 }
 
-async function attempt(c: Ctx, agent: AgentDef, repair = false, effort?: Effort): Promise<void> {
-  const { spec, deps, ts } = c;
-  const channel = deps.channelFor(agent.channel);
-  const engine = (deps.engineFor ?? defaultEngineFor)(channel.cfg.type);
-  spec.run.steerable = !engine.caps.ownContext;
-  ts.maxTurns = turnsFor(spec, repair);
-  const system = await preparePolicy(c, agent, channel);
-  const turn = {
+function failAttempt(ts: Ctx["ts"], error: string): void {
+  ts.reason = "error";
+  ts.error = error;
+}
+
+function turnFor(c: Ctx, agent: AgentDef, base: { channel: ReturnType<TaskDeps["channelFor"]>; system: string }, mode: { repair: boolean; effort?: Effort; maxTurns: number }): EngineTurn {
+  const { spec, deps } = c;
+  const { repair, effort } = mode;
+  return {
     sessionId: spec.sessionId,
     transcript: spec.transcript,
-    system,
+    system: base.system,
     agent,
-    channel,
+    channel: base.channel,
     roleId: spec.role.id,
     tools: repair ? new ToolRegistry([]) : spec.tools,
     hostTools: repair ? undefined : spec.hostTools,
@@ -54,23 +55,30 @@ async function attempt(c: Ctx, agent: AgentDef, repair = false, effort?: Effort)
     state: spec.engineState,
     cwd: deps.paths.base,
     signal: spec.run.controller.signal,
-    maxTurns: ts.maxTurns,
+    maxTurns: mode.maxTurns,
     window: agentContext(agent, deps.config().channels),
     ...(spec.role.think !== undefined ? { think: spec.role.think } : {}),
     effort: effort ?? effectiveEffort(spec.role, agent),
     ...(spec.beforeModelTurn ? { beforeModelTurn: (ctx?: { measured?: { tokens: number; len: number } }) => spec.beforeModelTurn!(agent, ctx) } : {}),
   };
+}
+
+async function attempt(c: Ctx, agent: AgentDef, repair = false, effort?: Effort): Promise<void> {
+  const { spec, deps, ts } = c;
+  const channel = deps.channelFor(agent.channel);
+  const engine = (deps.engineFor ?? defaultEngineFor)(channel.cfg.type);
+  spec.run.steerable = !engine.caps.ownContext;
+  const maxTurns = turnsFor(spec, repair);
+  ts.maxTurns = maxTurns;
+  const prepared = await preparePolicy(c, agent, channel);
+  if (prepared.error) return failAttempt(ts, prepared.error);
+  const turn = turnFor(c, agent, { channel, system: prepared.system }, { repair, effort, maxTurns });
   const refused = await cliPolicyGate(c, channel);
-  if (refused) {
-    ts.reason = "error";
-    ts.error = refused;
-    return;
-  }
+  if (refused) return failAttempt(ts, refused);
   try {
     for await (const ev of engine.run(turn)) await onEvent(ev, c, agent);
   } catch (e) {
-    ts.reason = "error";
-    ts.error = err(e);
+    failAttempt(ts, err(e));
   }
 }
 

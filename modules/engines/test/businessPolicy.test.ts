@@ -148,7 +148,7 @@ describe("claude-code business policy", () => {
 
   it("ignores hits in messages the CLI already saw", async () => {
     const r = spawnRecorder();
-    const t = turn(channel("claude-cli", []), [{ role: "user", content: SECRET }, { role: "assistant", content: "ok" }, { role: "user", content: "next" }], { state: { cliSeen: 2, cliSessionId: "x" } });
+    const t = turn(channel("claude-cli", []), [{ role: "user", content: SECRET }, { role: "assistant", content: "ok" }, { role: "user", content: "next" }], { state: { cliSeen: 2, cliSessionId: "x", cliPasswords: { session: "x", channel: "c" } } });
     const evs = await collect(claudeCodeEngine({ spawn: r.spawn, env: {} }).run(t));
     expect(r.spawned()).toBe(1);
     expect(notices(evs)).toEqual([]);
@@ -174,3 +174,86 @@ describe("function run business policy", () => {
     expect(JSON.stringify(res)).not.toContain("hunter2");
   });
 });
+
+describe("claude-code passwords stamp on the CLI context", () => {
+  type Run = { lines: unknown[]; stderr?: string };
+  const ok = (id: string): Run => ({ lines: [{ type: "system", subtype: "init", session_id: id }, { type: "result", subtype: "success", is_error: false, session_id: id, total_cost_usd: 0, usage: {} }] });
+  function scripted(runs: Run[]): { spawn: SpawnFn; calls: { argv: string[]; stdin: string }[] } {
+    const calls: { argv: string[]; stdin: string }[] = [];
+    const spawn: SpawnFn = (argv) => {
+      const r = runs[Math.min(calls.length, runs.length - 1)];
+      const call = { argv, stdin: "" };
+      calls.push(call);
+      const stdout = (async function* () {
+        for (const l of r.lines) yield JSON.stringify(l);
+      })();
+      return { write: (d: string) => void (call.stdin += d), stdout, stderrText: async () => r.stderr ?? "", done: Promise.resolve({ code: 0 }), kill: async () => {} } as unknown as SpawnedProc;
+    };
+    return { spawn, calls };
+  }
+  const history: ChatMessage[] = [
+    { role: "user", content: "earlier question" },
+    { role: "assistant", content: "earlier answer" },
+    { role: "tool", toolCallId: "1", content: SECRET },
+    { role: "user", content: "next" },
+  ];
+  const legacy = () => ({ cliSessionId: "old", cliSeen: 3 });
+  const go = (ch: ManagedChannel, state: Record<string, unknown>, s: SpawnFn) => {
+    const t = turn(ch, history.map((m) => ({ ...m })), { state });
+    return { t, done: collect(claudeCodeEngine({ spawn: s, env: {} }).run(t)) };
+  };
+
+  it("drops a legacy unstamped context (nonzero cliSeen) when passwords is on: fresh session, sanitized recap", async () => {
+    const r = scripted([ok("new-1")]);
+    const { t, done } = go(channel("claude-cli", []), legacy(), r.spawn);
+    expect(finish(await done).reason).toBe("stop");
+    expect(r.calls[0].argv).not.toContain("--resume");
+    expect(r.calls[0].stdin).toContain("earlier question");
+    expect(r.calls[0].stdin).toContain("Stewart: secret redacted");
+    expect(r.calls[0].stdin).not.toContain("hunter2");
+    expect(t.state).toMatchObject({ cliSessionId: "new-1", cliSeen: 4, cliPasswords: { session: "new-1", channel: "c" } });
+  });
+
+  it("keeps resuming a context stamped for the same session and channel", async () => {
+    const r = scripted([ok("old")]);
+    const { t, done } = go(channel("claude-cli", []), { ...legacy(), cliPasswords: { session: "old", channel: "c" } }, r.spawn);
+    await done;
+    expect(r.calls[0].argv[r.calls[0].argv.indexOf("--resume") + 1]).toBe("old");
+    expect(r.calls[0].stdin).not.toContain("earlier question");
+    expect(t.state.cliPasswords).toEqual({ session: "old", channel: "c" });
+  });
+
+  it("drops a context stamped for another channel or another session", async () => {
+    for (const stamp of [{ session: "old", channel: "other" }, { session: "gone", channel: "c" }]) {
+      const r = scripted([ok("new-2")]);
+      const { t, done } = go(channel("claude-cli", []), { ...legacy(), cliPasswords: stamp }, r.spawn);
+      await done;
+      expect(r.calls[0].argv).not.toContain("--resume");
+      expect(r.calls[0].stdin).toContain("earlier question");
+      expect(t.state.cliPasswords).toEqual({ session: "new-2", channel: "c" });
+    }
+  });
+
+  it("leaves the CLI context alone with the rule off and drops any stamp", async () => {
+    const r = scripted([ok("old")]);
+    const { t, done } = go(channel("claude-cli", [], undefined, false), { ...legacy(), cliPasswords: { session: "old", channel: "c" } }, r.spawn);
+    await done;
+    expect(r.calls[0].argv[r.calls[0].argv.indexOf("--resume") + 1]).toBe("old");
+    expect(r.calls[0].stdin).not.toContain("earlier question");
+    expect(t.state.cliPasswords).toBeUndefined();
+    expect(t.state.cliSessionId).toBe("old");
+  });
+
+  it("clears session, cliSeen and stamp together on a stale-session retry", async () => {
+    const stale: Run = { lines: [{ type: "system", subtype: "init", session_id: "old" }], stderr: "No conversation found with session id old" };
+    const r = scripted([stale, ok("fresh-1")]);
+    const { t, done } = go(channel("claude-cli", []), { ...legacy(), cliPasswords: { session: "old", channel: "c" } }, r.spawn);
+    expect(finish(await done).reason).toBe("stop");
+    expect(r.calls).toHaveLength(2);
+    expect(r.calls[0].argv).toContain("--resume");
+    expect(r.calls[1].argv).not.toContain("--resume");
+    expect(r.calls[1].stdin).toContain("earlier question");
+    expect(t.state.cliPasswords).toEqual({ session: "fresh-1", channel: "c" });
+  });
+});
+
