@@ -5,7 +5,6 @@
   "softLines": 300,
   "maxLines": 500,
   "softAllow": [
-    { "path": "hosts/jetbrains/src/main/kotlin/com/adb/stewart/StewartProjectService.kt", "reason": "split in S6 (2026-12-01 plan)" },
     { "path": "modules/session/src/session.ts", "reason": "split in S2b (2026-12-01 plan)" },
     { "path": "modules/session/src/taskRun.ts", "reason": "split in S2a (2026-12-01 plan)" },
     { "path": "modules/setup/src/assign.ts", "reason": "split in S4 (2026-12-01 plan)" },

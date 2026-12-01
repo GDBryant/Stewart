@@ -5,8 +5,10 @@ import com.adb.stewart.host.ProcessRegistry
 import com.adb.stewart.rpc.Link
 import com.adb.stewart.sidecar.NodeFetcher
 import com.adb.stewart.sidecar.NodeLocator
+import com.adb.stewart.sidecar.SidecarStartupSink
 import com.adb.stewart.sidecar.SidecarSupervisor
 import com.adb.stewart.sidecar.SupervisorState
+import com.adb.stewart.sidecar.runSidecarStartup
 import com.adb.stewart.webview.StewartPanel
 import com.adb.stewart.webview.ThemeCss
 import com.adb.stewart.webview.WebviewResources
@@ -89,53 +91,22 @@ class StewartProjectService(private val project: Project) : Disposable {
             }
         }
         val entry = WebviewResources.extractSidecar(runtimeDir)
-        // `queue()` schedules a background (non-modal) task and returns
-        // immediately, so this never blocks the EDT even while a Node
-        // download runs; cancellation goes through the progress UI.
-        // `installed` records the supervisor this particular task installed, so
-        // a cancelled task can only tear down its own instance and never a
-        // fresh one a later restart has since started. Both the write (via
-        // startSupervisor's onInstalled) and the read (onCancel) run on the
-        // EDT, so no extra synchronization is needed.
         var installed: SidecarSupervisor? = null
         object : Task.Backgroundable(project, "Starting Stewart") {
-            override fun run(indicator: ProgressIndicator) {
-                val (node, downloaded) = try {
-                    NodeFetcher.resolveNode(
-                        bundledRoot = runtimeDir,
-                        cacheDir = nodeCacheDir,
-                        onProgress = { msg -> if (!indicator.isCanceled) indicator.setText2(msg) },
-                        canceled = { indicator.isCanceled },
-                    )
-                } catch (e: Exception) {
-                    // A user cancel aborts the download by throwing
-                    // "download cancelled"; surface that as a neutral message,
-                    // not a startup failure.
-                    if (indicator.isCanceled) {
+            override fun run(indicator: ProgressIndicator) = runSidecarStartup(
+                resolve = { NodeFetcher.resolveNode(runtimeDir, nodeCacheDir, onProgress = { msg -> if (!indicator.isCanceled) indicator.setText2(msg) }, canceled = { indicator.isCanceled }) },
+                canceled = { indicator.isCanceled },
+                sink = SidecarStartupSink(
+                    onCancelled = { startInProgress = false; notifyStartCancelled() },
+                    onResolveFailed = { e -> startInProgress = false; notifyStartupFailure(e) },
+                    onReady = { node, downloaded -> startSupervisor(entry, node, downloaded, canceled = { indicator.isCanceled }) { installed = it } },
+                    onInstallFailed = { e ->
                         startInProgress = false
-                        notifyStartCancelled()
-                        return
-                    }
-                    // Download/checksum/extraction failure: actionable balloon + webview error.
-                    startInProgress = false
-                    notifyStartupFailure(e)
-                    return
-                }
-                try {
-                    // User cancelled the progress UI: don't spawn after a
-                    // cancelled download.
-                    if (indicator.isCanceled) {
-                        startInProgress = false
-                        notifyStartCancelled()
-                        return
-                    }
-                    startSupervisor(entry, node, downloaded, canceled = { indicator.isCanceled }) { s -> installed = s }
-                } catch (e: Exception) {
-                    startInProgress = false
-                    LOG.warn("stewart start failed", e)
-                    notifyBalloon("Stewart sidecar failed to start", e.message ?: e.javaClass.simpleName, NotificationType.ERROR)
-                }
-            }
+                        LOG.warn("stewart start failed", e)
+                        notifyBalloon("Stewart sidecar failed to start", e.message ?: e.javaClass.simpleName, NotificationType.ERROR)
+                    },
+                ),
+            )
 
             override fun onCancel() {
                 // startSupervisor posts to the EDT, so it may install a
