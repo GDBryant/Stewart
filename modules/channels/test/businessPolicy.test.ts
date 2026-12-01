@@ -1,6 +1,6 @@
 import type { ChatMessage } from "@stewart/kernel";
 import { describe, expect, it } from "vitest";
-import { BusinessPolicyError, ChannelRegistry, rulesFor, type ChannelAdapter, type ChannelSpec, type ChatRequest } from "../src/api.js";
+import { ChannelRegistry, rulesFor, type ChannelAdapter, type ChannelSpec, type ChatRequest } from "../src/api.js";
 import { ChannelService } from "../src/service.js";
 
 const SECRET = "password=hunter2";
@@ -42,42 +42,41 @@ describe("rulesFor", () => {
 });
 
 describe("ManagedChannel business policy", () => {
-  it("blocks user content: nothing is sent, slot not held, breaker untouched", async () => {
+  it("redacts user content in the sent copy only, without holding a slot extra time", async () => {
     const { svc, host, sent } = setup();
     await svc.rebuild([spec("a", { maxParallel: 1 })], host);
     const ch = svc.require("a");
-    for (let i = 0; i < 6; i++) await expect(run(ch.chat(req([{ role: "user", content: SECRET }])))).rejects.toBeInstanceOf(BusinessPolicyError);
-    expect(sent).toHaveLength(0);
+    for (let i = 0; i < 6; i++) await run(ch.chat(req([{ role: "user", content: SECRET }])));
+    expect(sent).toHaveLength(6);
+    expect(JSON.stringify(sent)).not.toContain("hunter2");
+    expect(sent.every((r) => r.messages[0]?.content === "[Stewart: secret redacted]")).toBe(true);
     expect(ch.health).toBe("healthy");
     await run(ch.chat(req([{ role: "user", content: "hi" }]))); // the single slot is still free
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(7);
   });
 
-  it("error carries evidence without the secret", async () => {
-    const { svc, host } = setup();
+  it("never carries the matched secret in the projected message", async () => {
+    const { svc, host, sent } = setup();
     await svc.rebuild([spec("a")], host);
-    const e = await run(svc.require("a").chat(req([{ role: "user", content: SECRET }]))).catch((x: unknown) => x as BusinessPolicyError);
-    expect(e.message).toBe("business_policy: blocked outgoing message to a: passwords in user #0 (secret assignment)");
-    expect(e.message).not.toContain("hunter2");
-    expect(e.violations[0]?.rule).toBe("passwords");
+    await run(svc.require("a").chat(req([{ role: "user", content: SECRET }])));
+    expect(sent[0]?.messages[0]?.content).toBe("[Stewart: secret redacted]");
+    expect(JSON.stringify(sent)).not.toContain("hunter2");
   });
 
-  it("withholds a tool result in the sent copy only and reports it", async () => {
+  it("redacts a tool result in the sent copy only", async () => {
     const { svc, host, sent } = setup();
     await svc.rebuild([spec("a")], host);
     const messages: ChatMessage[] = [{ role: "user", content: "read it" }, { role: "tool", toolCallId: "t", content: SECRET }];
-    const seen: string[] = [];
-    await run(svc.require("a").chat(req(messages, { onWithheld: (w) => seen.push(...w.map((v) => v.rule)) })));
-    expect(seen).toEqual(["passwords"]);
-    expect(sent[0]?.messages[1]).toEqual({ role: "tool", toolCallId: "t", content: "[output withheld by business policy: passwords]" });
+    await run(svc.require("a").chat(req(messages)));
+    expect(sent[0]?.messages[1]).toEqual({ role: "tool", toolCallId: "t", content: "[Stewart: secret redacted]" });
     expect(messages[1]).toMatchObject({ content: SECRET });
   });
 
-  it("withholds without a callback too", async () => {
+  it("redacts without a callback too", async () => {
     const { svc, host, sent } = setup();
     await svc.rebuild([spec("a")], host);
     await run(svc.require("a").chat(req([{ role: "tool", toolCallId: "t", content: SECRET }])));
-    expect(sent[0]?.messages[0]?.content).toMatch(/withheld/);
+    expect(sent[0]?.messages[0]?.content).toBe("[Stewart: secret redacted]");
   });
 
   it("sends clean text unchanged", async () => {
@@ -93,18 +92,21 @@ describe("ManagedChannel business policy", () => {
     await svc.rebuild([spec("a", { security: { passwords: false } }), spec("b")], host);
     await run(svc.require("a").chat(req([{ role: "user", content: SECRET }])));
     expect(sent).toHaveLength(1);
-    await expect(run(svc.require("b").chat(req([{ role: "user", content: SECRET }])))).rejects.toThrow(/business_policy/);
+    await run(svc.require("b").chat(req([{ role: "user", content: SECRET }])));
+    expect(sent[1]?.messages[0]?.content).toBe("[Stewart: secret redacted]");
   });
 
   it("a reload re-applies rules to the surviving channel", async () => {
     const { svc, host, sent } = setup();
     await svc.rebuild([spec("a")], host);
     const ch = svc.require("a");
-    await expect(run(ch.chat(req([{ role: "user", content: SECRET }])))).rejects.toThrow();
+    await run(ch.chat(req([{ role: "user", content: SECRET }])));
+    expect(sent[0]?.messages[0]?.content).toBe("[Stewart: secret redacted]");
     await svc.rebuild([spec("a")], host, { passwords: false, privacy: true });
     expect(svc.require("a")).toBe(ch);
     expect(ch.policyRules).toEqual(["privacy"]);
     await run(ch.chat(req([{ role: "user", content: SECRET }])));
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.messages[0]?.content).toBe(SECRET);
   });
 });
