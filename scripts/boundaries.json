@@ -4,6 +4,18 @@
   "appLayer": 9,
   "softLines": 300,
   "maxLines": 500,
+  "softAllow": [
+    { "path": "hosts/jetbrains/src/main/kotlin/com/adb/stewart/StewartProjectService.kt", "reason": "split in S6 (2026-12-01 plan)" },
+    { "path": "modules/session/src/session.ts", "reason": "split in S2b (2026-12-01 plan)" },
+    { "path": "modules/session/src/taskRun.ts", "reason": "split in S2a (2026-12-01 plan)" },
+    { "path": "modules/setup/src/assign.ts", "reason": "split in S4 (2026-12-01 plan)" },
+    { "path": "modules/setup/src/probe.ts", "reason": "9 lines over; registry and execution are one unit" },
+    { "path": "modules/tasks/src/changes.ts", "reason": "split in S4 (2026-12-01 plan)" },
+    { "path": "packages/core/src/handlers/setup.ts", "reason": "split in S4 (2026-12-01 plan)" },
+    { "path": "packages/webview/src/rolesSection.tsx", "reason": "split in S3c (2026-12-01 plan)" },
+    { "path": "packages/webview/src/state.ts", "reason": "split in S3b (2026-12-01 plan)" },
+    { "path": "packages/webview/src/stateHandlers.ts", "reason": "split in S3a (2026-12-01 plan)" }
+  ],
   "forbidden": [
     {
       "id": "raw-modelCaps-read",

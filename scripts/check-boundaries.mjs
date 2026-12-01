@@ -6,7 +6,7 @@
 // `forbidden` rules (pattern + allow-list in scripts/boundaries.json) fail on raw uses that must go through a helper.
 // Known failures live in scripts/boundaries.baseline.json; only NEW ones fail. `--update` rewrites the baseline.
 import { readFileSync, readdirSync, writeFileSync, existsSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function moduleOf(rel, map) {
@@ -39,6 +39,15 @@ export function sizeFindings(files, softLines, maxLines) {
     else if (n > softLines) warn.push(`${rel} (${n})`);
   }
   return { warn: warn.sort(), fail: fail.sort() };
+}
+
+export function softFindings(warnPaths, softAllow) {
+  const warned = new Set(warnPaths);
+  const allowed = new Set((softAllow ?? []).map(({ path }) => path));
+  return {
+    unlisted: [...warned].filter((path) => !allowed.has(path)).sort(),
+    stale: [...allowed].filter((path) => !warned.has(path)).sort(),
+  };
 }
 
 /** Source files matching a forbidden pattern outside its allow-list: `forbidden <path> [<rule id>]`. */
@@ -88,13 +97,18 @@ function main() {
   const sizes = sizeFindings(all, cfg.softLines, cfg.maxLines);
   found.push(...sizes.fail, ...forbiddenFindings(all, cfg.forbidden));
   if (sizes.warn.length) console.log(`size warnings (>${cfg.softLines} lines, hard limit ${cfg.maxLines}):\n  ${sizes.warn.join("\n  ")}`);
+  const overSoft = [...sizes.warn.map((warning) => warning.replace(/ \(\d+\)$/, "")), ...sizes.fail.map((finding) => finding.slice("size ".length))].map((path) => path.split(sep).join("/"));
+  const { unlisted, stale } = softFindings(overSoft, cfg.softAllow);
+  const soft = [...unlisted.map((path) => `soft ${path}`), ...stale.map((path) => `stale-softAllow ${path}`)];
   const basePath = join(root, "scripts/boundaries.baseline.json");
-  if (process.argv.includes("--update")) { writeFileSync(basePath, JSON.stringify(found, null, 2) + "\n"); return console.log(`baseline: ${found.length}`); }
+  if (process.argv.includes("--update")) { writeFileSync(basePath, JSON.stringify(found, null, 2) + "\n"); console.log(`baseline: ${found.length}`); failOn(soft); return; }
   const base = new Set(existsSync(basePath) ? JSON.parse(readFileSync(basePath, "utf8")) : []);
   const fresh = found.filter((v) => !base.has(v));
   const fixed = [...base].filter((v) => !found.includes(v));
   console.log(`boundaries: ${found.length} known violations, ${fresh.length} new, ${fixed.length} fixed (run --update to ratchet)`);
-  if (fresh.length) { console.error(fresh.join("\n")); process.exit(1); }
+  failOn([...fresh, ...soft]);
 }
+
+function failOn(findings) { if (findings.length) { console.error(findings.join("\n")); process.exit(1); } }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

@@ -137,7 +137,7 @@ Outbound content rules (`@stewart/business-policy`: `passwords`, `privacy`) are 
 
 ## 4. Model facts
 
-Per `channel/model`, facts come from: `modelCaps` in `channels.yaml` (user, wins — includes `qualified` records) ← probe cache (in-memory) ← bench `perf` ← catalog / live `priceList`; agent `price` wins for cost. `models/profile.ts` is the single merge; raw `modelCaps` reads go through `userCaps`/`capsFor` (`check:boundaries` forbids raw reads outside the allowlist).
+Per `channel/model`, facts come from: `modelCaps` in `channels.yaml` (user, wins — includes `qualified` records) ← probe cache (in-memory) ← bench `perf` ← catalog / live `priceList`; agent `price` wins for cost. `models/profile.ts` is the single merge; raw `modelCaps` reads go through `userCaps`/`capsFor` (`check:boundaries` forbids raw reads outside the allowlist). The boundary gate also requires an explicit `softAllow` entry for every source file over 300 lines and rejects stale entries; `--update` cannot baseline these findings.
 
 ## 5. Config and state
 
