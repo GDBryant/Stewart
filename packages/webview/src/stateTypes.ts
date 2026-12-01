@@ -1,5 +1,5 @@
 import type { SlashCommandInfo } from "@stewart/protocol";
-import type { ConfigReply, SessionSummary, SetupProbeSnapshot } from "./bridge.js";
+import type { ConfigReply, Outbound, SessionSummary, SetupProbeSnapshot } from "./bridge.js";
 
 /** One collapsed step in an assistant turn: a tool call, a check, or an escalation. */
 export interface ActivityEntry {
@@ -98,6 +98,19 @@ export interface PlanState {
   goal?: string;
   active: boolean;
   milestones: PlanMilestone[];
+}
+
+export interface HandlerHost {
+  getState(): State;
+  patch(p: Partial<State>): void;
+  mutateAssistant(runId: string, fn: (it: ChatItem) => void): void;
+  addActivity(runId: string, kind: string, text?: string | (Pick<ActivityEntry, "tool" | "category"> & { text?: string })): { itemId: string; index: number };
+  updateActivityAt(itemId: string, index: number | undefined, patch: Partial<ActivityEntry>): void;
+  patchTask(taskId: string | undefined, update: (t: TaskRow) => Partial<TaskRow>): void;
+  requestConfig(): void;
+  post(msg: Outbound): void;
+  nextItemSeq(): number;
+  nextInsertSeq(): number;
 }
 
 export interface State {

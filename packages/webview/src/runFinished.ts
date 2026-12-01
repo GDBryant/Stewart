@@ -1,6 +1,10 @@
 import type { RunEvent } from "@stewart/protocol";
-import type { ChatItem } from "./stateTypes.js";
+import type { ChatItem, PlanState } from "./stateTypes.js";
 import { itemRunId, lastRunIndex, splitFinal } from "./segments.js";
+
+export function planCardItem(plan: PlanState, seq: number): ChatItem {
+  return { id: `plan${seq}`, role: "system", text: "", activity: [], plan };
+}
 
 type Finished = Extract<RunEvent, { kind: "run.finished" }>;
 
