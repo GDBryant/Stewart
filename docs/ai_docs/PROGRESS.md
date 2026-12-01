@@ -74,3 +74,4 @@ v2 rebuild (now developed on `main`), per `docs/archived_v2/ARCHITECTURE.md`. On
 - 2026-12-01 code-health S2b: `session.ts` split — lead-turn assembly, compaction and steer drain in `sessionTurn.ts`, service contracts in `sessionTypes.ts`; pure move, no API change.
 - 2026-12-01 code-health S3a: `stateHandlers.ts` split — bridge replies in `stateReplies.ts` (`StoreReplies`), `HandlerHost` in `stateTypes.ts`; pure move.
 - 2026-12-01 code-health S3b: `state.ts` split — draft/attachments/send/steer in `composerController.ts` (`ComposerController`); pure move.
+- 2026-12-01 code-health S3c: `rolesSection.tsx` split — role edit form fields in `RoleEditorForm.tsx`; pure move.
