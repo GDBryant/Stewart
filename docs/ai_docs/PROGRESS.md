@@ -78,3 +78,4 @@ v2 rebuild (now developed on `main`), per `docs/archived_v2/ARCHITECTURE.md`. On
 - 2026-12-01 code-health S4 Setup: `assign.ts` split — shared contracts in `assignTypes.ts`, scoring in `assignScore.ts`, eligibility/selection kept in `assign.ts`; pure move, no API change.
 - 2026-12-01 code-health S4 Tasks: `changes.ts` split — tracker contracts in `changesTypes.ts`, manifest backend in `changesManifest.ts`; pure move, no API change.
 - 2026-12-01 code-health S4 Core: `handlers/setup.ts` split — channel.test/channel.probe handlers in `handlers/channelProbe.ts`; pure move.
+- 2026-12-01 code-health plan S0–S7: source-size ratchet, session/webview/setup/tasks/core ownership splits, and JetBrains sidecar lifecycle/startup fixes. Remaining source-size exemptions: `modules/setup/src/probe.ts` and `packages/webview/src/state.ts`.

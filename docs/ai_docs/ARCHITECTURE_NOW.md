@@ -2,7 +2,7 @@
 
 Living description of the code **as it is**. Update in the same commit as any change to modules, run paths, protocol, config, or host wiring. Plans live elsewhere (active plans at `docs/*_PLAN.md`; completed v3-era plans in `docs/archived_v3/`; superseded v2-era docs in `docs/archived_v2/`).
 
-Last updated: 2026-11-28 (v3.1.0 — roles lifecycle contract built — active-lead resolution, inert shipped templates, no shipped-merge, chat empty state, wizard template candidates; golden roles shipped: interrogator/spec-writer/builder/investigator/documenter + `golden-pipeline` skill; Roles tab "Add defaults" = `roles.addDefaults`; JetBrains sidecar self-heal + `sidecar.ready`; deep-thinking effort wiring, loop-guard divert and wizard step; harness-efficiency E1–E7; per-project state isolation — VS Code `workspace.stateDir` moved from `globalStorageUri` to `workspaceStorageUri`, JetBrains debug logs moved to `<config>/stewart/debug_logs/<projectId>`). Milestone history: `docs/ai_docs/PROGRESS.md`; document history: `git log -- docs/ai_docs/ARCHITECTURE_NOW.md`.
+Last updated: 2026-12-01 (v3.1.2 — code-health ownership splits, source-size ratchet, and JetBrains sidecar lifecycle hardening). Milestone history: `docs/ai_docs/PROGRESS.md`; document history: `git log -- docs/ai_docs/ARCHITECTURE_NOW.md`.
 
 Diagrams (Mermaid — runtime topology, module layers, lead run path, delegation, state files): `docs/ARCHITECTURE_DIAGRAM.md`.
 
