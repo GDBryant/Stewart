@@ -21,10 +21,24 @@ export interface Violation {
   hint: string;
 }
 
+export type TextFormat = "env" | "yaml" | "json" | "properties" | "ini" | "source" | "unknown";
+
+export type SanitizedText =
+  | { status: "clean"; text: string; kinds: [] }
+  | { status: "redacted"; text: string; count: number; kinds: string[] }
+  | { status: "uninspectable"; reason: string };
+
+export type CallInspection =
+  | { status: "clean" }
+  | { status: "hit"; reason: string; kinds: string[] }
+  | { status: "uninspectable"; reason: string };
+
 export interface Outbound {
-  /** Copy to send: tool results with violations are replaced by a withheld marker. */
+  /** Projected copy: password lines redacted, tool results with violations withheld, hitting call pairs omitted. */
   messages: ChatMessage[];
-  /** Violations in user/system/assistant content: the request must not be sent. */
+  /** Password-bearing lines replaced in `messages`. */
+  redacted: Violation[];
+  /** Call refusals use `where: "tool"`; system/user/assistant records block the request. */
   blocked: Violation[];
   /** Tool results replaced in `messages`. */
   withheld: Violation[];

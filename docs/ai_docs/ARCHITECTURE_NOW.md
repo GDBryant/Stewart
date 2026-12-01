@@ -36,7 +36,7 @@ webview ─postMessage─ host ─(in-process | stdio NDJSON JSON-RPC)─ Core.d
 | `kernel` | 0 | Wire types, ports, EventBus, in-memory test fakes, `procStart` (`isStartFailure`/`exitCause`/`withStartRetry`) and `shellEnv` (`withShellEnv` login-shell env) every other module builds on; `version.ts` `STEWART_VERSION` mirrors the package version |
 | `catalog` | 1 | Bundled model price/limits data and model-name normalization |
 | `diagnostics` | 1 | Debug log: leveled sink, redaction, retention, RunEvent entries |
-| `business-policy` | 1 | Outbound content rules (`passwords`, `privacy`; one file each in `rules/`, registry rejects duplicate ids): `checkOutbound`/`applyOutbound`/`describeViolation`; `Violation {rule, where, msgIndex, hint}` never carries the matched text; text only, images not inspected |
+| `business-policy` | 1 | Outbound content rules (`passwords`, `privacy`; one file each in `rules/`, registry rejects duplicate ids): bounded span detection + line-level `sanitizeText`, structured `inspectCall`, `checkOutbound`/`applyOutbound`/`describeViolation`; password hits project to redacted lines or omitted call/result pairs, privacy keeps tool-withhold/other-role-block; `Violation {rule, where, msgIndex, hint}` never carries the matched text; text only, images not inspected |
 | `models` | 2 | One merge of caps/probe/bench/catalog/price into a `ModelProfile`; `ProbeLoop`/`ProbeRequest`/`ProbeResult` types |
 | `config` | 2 | YAML config files: schema, three-layer merge, store, SelfWriteGuard, project `.stewart/project.yaml` (`verify` commands, read-only `readRoots`) |
 | `interaction` | 2 | The one owner of user-facing prompts: a FIFO queue showing one card at a time, with typed `Prompt<A>` and timeout/abort withdraw |

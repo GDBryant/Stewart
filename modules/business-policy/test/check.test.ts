@@ -45,11 +45,13 @@ describe("applyOutbound", () => {
     expect(out.messages[0]).toBe(input[0]);
   });
 
-  it("blocks user content and leaves clean tool results alone", () => {
+  it("redacts password-bearing user content and leaves clean tool results alone", () => {
     const clean: ChatMessage = { role: "tool", toolCallId: "t", content: "fine" };
     const out = applyOutbound(msgs({ role: "user", content: SECRET }, clean), ["passwords"]);
-    expect(out.blocked).toHaveLength(1);
+    expect(out.blocked).toEqual([]);
+    expect(out.redacted).toHaveLength(1);
     expect(out.withheld).toEqual([]);
+    expect(out.messages[0]?.content).toBe("[Stewart: secret redacted]");
     expect(out.messages[1]).toBe(clean);
   });
 
