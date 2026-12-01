@@ -224,6 +224,28 @@ describe("code-driven plan", () => {
     expect(summary?.status).toBe("done");
   });
 
+  it("resume event sequence", async () => {
+    let h!: Harness;
+    const write = async function* (turn: EngineTurn) {
+      h.files["a.ts"] = "x";
+      turn.transcript.push({ role: "assistant", content: "did it" });
+      yield { kind: "finished", reason: "stop" } as EngineEvent;
+    };
+    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: TWO_MS }), write, write, write]) });
+    let calls = 0;
+    h.setProcHandler((argv) => ({ code: argv[0] === "check" ? (calls++ === 0 ? 1 : 0) : 1 }));
+    autoAnswer(h);
+    const { sessionId } = await h.svc.send({ text: "build" });
+    const fin = (await h.waitFor("run.finished")) as { status: string };
+    expect(fin.status).toBe("failed");
+    const from = h.events.length;
+    const next = h.waitFor("run.finished");
+    const res = await h.svc.resume(sessionId);
+    expect(res.ok).toBe(true);
+    expect(await next).toMatchObject({ status: "done" });
+    expect(h.events.slice(from).map((e) => e.kind)).toEqual(["run.started", "milestone.started", "check.result", "milestone.done", "run.finished"]);
+  });
+
   it("resume without a plan fails fast", async () => {
     const h = harness();
     const res = await h.svc.resume("sess-none");

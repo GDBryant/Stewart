@@ -1,70 +1,16 @@
-import type { ChatMessage, Clock, HostPort, IdGen } from "@stewart/kernel";
-import type { RunEvent } from "@stewart/protocol";
-import { STEWART_GUIDANCE_MARKER } from "@stewart/protocol";
-import type { ManagedChannel } from "@stewart/channels";
-import type { Interaction } from "@stewart/interaction";
-import type { Permissions } from "@stewart/permissions";
-import type { AgentDef } from "@stewart/config";
-import { agentContext, eligibleChain, type EffectiveConfig } from "@stewart/roles-skills";
+import type { ChatMessage } from "@stewart/kernel";
 import { ChatHistoryStore } from "./history.js";
 import { RunLedger } from "@stewart/ledger";
-import { HealthBatches, ProjectPaths, projectTools, ToolRegistry } from "@stewart/tools";
-import { engineFor as defaultEngineFor, type Engine } from "@stewart/engines";
-import { changeTracker, type ChangeTracker } from "@stewart/tasks";
-import { leadEventId, leadRole, systemPrompt } from "./lead.js";
-import { askUserTool, loadSkillTool, setCheckTool, type Declared } from "./sessionTools.js";
-import { ChildRunner } from "./child.js";
-import { PlanRunner } from "./plan.js";
-import { compactTranscript, expandArchived, type CompactState } from "./compact.js";
+import { leadEventId, leadRole } from "./lead.js";
+import { expandArchived } from "./compact.js";
 import { planSummary, revertSession, showFileDiff } from "./planOps.js";
 import { drivePlan, leadContract } from "./planDrive.js";
-import { abortRace, AbortedRun, err, newRunState, lastUserText, runOutcome, closeOpenCalls, type Contract, type RunState } from "./turnState.js";
+import { abortRace, AbortedRun, err, newRunState, lastUserText, runOutcome, type RunState } from "./turnState.js";
 import { failedRunEvent, finishedEvent } from "./runEvents.js";
-import { stepSaver } from "./stepSave.js";
-import { runTask } from "./taskRun.js";
-import type { TaskDeps, TaskResult } from "./taskTypes.js";
-import { policyApprove } from "./policyApprove.js";
-import { dropSessionArtifacts, loadEngineState, persistTurn } from "./persist.js";
-
-export interface SessionDeps {
-  host: HostPort;
-  bus: { emit(ev: RunEvent): void };
-  ids: IdGen;
-  clock: Clock;
-  interaction: Interaction;
-  permissions: Permissions;
-  channelFor: (id: string) => ManagedChannel;
-  config: () => EffectiveConfig;
-  engineFor?: (channelType: string) => Engine;
-}
-
-export interface SendRequest {
-  sessionId?: string;
-  text: string;
-  images?: string[];
-}
-
-/** One in-flight turn: what runTurn assembles once and finish/persist share. */
-interface TurnWork {
-  runId: string;
-  sessionId: string;
-  /** The active lead resolved once for this turn. */
-  lead: import("@stewart/config").RoleDef;
-  transcript: ChatMessage[];
-  state: Record<string, unknown>;
-  rs: RunState;
-  /** The lead's set_check declarations for this turn (part of the verify contract). */
-  declared: Declared;
-  paths: ProjectPaths;
-  stateDir: string;
-  store: ChatHistoryStore;
-  plan: PlanRunner;
-  tracker: ChangeTracker;
-  /** Coalesced mid-turn persist (user message, tool batches, model turns). */
-  stepSave: () => void;
-  /** Requests since the last model summary (compaction cooldown). */
-  compactState: CompactState;
-}
+import type { TaskResult } from "./taskTypes.js";
+import { dropSessionArtifacts, persistTurn } from "./persist.js";
+import type { SessionDeps, SendRequest } from "./sessionTypes.js";
+import { task, turnWork, type TurnEnv, type TurnWork } from "./sessionTurn.js";
 
 /** One session service per project: a chat's full transcript, the lead's turn, and the after-turn check. */
 export class SessionService {
@@ -144,34 +90,20 @@ export class SessionService {
     await persistTurn(this.deps.host, w);
   }
 
-  private async turnWork(runId: string, sessionId: string, rs: RunState, lead: import("@stewart/config").RoleDef): Promise<TurnWork> {
-    const { host, bus } = this.deps;
-    const stateDir = await host.workspace.stateDir();
-    const store = await this.historyStore();
-    const paths = await ProjectPaths.forProject(host, { readRoots: this.deps.config().project.readRoots });
-    const tracker = changeTracker(host, { cwd: paths.base, stateDir, sessionId });
-    const transcript = (await store.load(sessionId)) ?? [];
-    closeOpenCalls(transcript);
-    const w: TurnWork = {
-      runId, sessionId, lead, rs, stateDir, store, paths, tracker, declared: {}, transcript,
-      state: await loadEngineState(host, stateDir, sessionId),
-      plan: new PlanRunner({ host, paths, stateDir, sessionId, runId, bus, interaction: this.deps.interaction, tracker, leadId: lead.id }),
-      stepSave: () => {},
-      compactState: { sinceSummary: Number.POSITIVE_INFINITY },
-    };
-    w.stepSave = stepSaver(() => this.persist(w));
-    return w;
+  private turnEnv(): TurnEnv {
+    return { ...this.deps, history: () => this.historyStore(), ledger: () => this.ledgerFor(), persist: (w) => this.persist(w) };
   }
 
   private async runTurn(runId: string, sessionId: string, req: SendRequest, rs: RunState): Promise<void> {
     const { bus } = this.deps;
     try {
       const lead = leadRole(this.deps.config());
-      const w = await this.turnWork(runId, sessionId, rs, lead);
+      const env = this.turnEnv();
+      const w = await turnWork(env, runId, sessionId, { rs, lead });
       w.transcript.push({ role: "user", content: req.text, images: req.images?.length ? req.images : undefined });
       w.stepSave();
       bus.emit({ kind: "run.started", runId, roleId: lead.id, title: req.text.slice(0, 60) });
-      const res = await this.task(w, { goal: lastUserText(w.transcript), contract: leadContract(this.deps.config, w.declared), planTool: true });
+      const res = await task(env, w, { goal: lastUserText(w.transcript), contract: leadContract(this.deps.config, w.declared), planTool: true });
       await this.persist(w);
       this.requeueSteers(sessionId, rs, res.status === "cancelled");
       await this.finish(w, res);
@@ -190,85 +122,8 @@ export class SessionService {
     }
   }
 
-  private async taskDeps(w: TurnWork): Promise<TaskDeps> {
-    const d = this.deps;
-    return {
-      host: d.host, bus: d.bus, permissions: d.permissions, interaction: d.interaction,
-      channelFor: d.channelFor, config: d.config, engineFor: d.engineFor, ledger: await this.ledgerFor(),
-      tracker: w.tracker, paths: w.paths, costCapUsd: d.config().settings.costLimit.perRunUsd,
-    };
-  }
-
-  private async task(w: TurnWork, o: { goal: string; contract: () => Contract; baseline?: TaskResult["baseline"]; needs?: { mustChange?: boolean }; planTool: boolean }): Promise<TaskResult> {
-    const config = this.deps.config();
-    const lead = w.lead;
-    const deps = await this.taskDeps(w);
-    const chain = eligibleChain(lead, config.roles, config.agents, config.channels);
-    if (chain[0]) w.rs.steerable = !(deps.engineFor ?? defaultEngineFor)(deps.channelFor(chain[0].channel).cfg.type).caps.ownContext;
-    const children = new ChildRunner({ ...deps, ids: this.deps.ids, stateDir: w.stateDir, sessionId: w.sessionId, runId: w.runId, agent: chain[0], ledger: deps.ledger, parent: w.rs });
-    const hostTools = new ToolRegistry([loadSkillTool(config.skills), askUserTool(this.deps.interaction, w.runId, lead.id), ...(children.hasDelegateTargets() ? [children.delegateTool()] : []), children.healthReportTool(), new HealthBatches(this.deps.host, w.paths), setCheckTool(w.declared), ...(o.planTool ? w.plan.tools() : [])]);
-    const tools = new ToolRegistry([...projectTools(this.deps.host, w.paths).for(lead).tools, ...hostTools.tools]);
-    const res = await runTask(
-      {
-        runId: w.runId,
-        sessionId: w.sessionId,
-        role: lead,
-        goal: o.goal,
-        transcript: w.transcript,
-        system: async () => (await systemPrompt(this.deps.host, lead, config)) + ((await w.plan.systemNote()) ?? ""),
-        tools,
-        hostTools,
-        approve: policyApprove(lead, this.deps.permissions.gate(w.runId, w.rs.controller.signal)),
-        engineState: w.state,
-        contract: o.contract,
-        needs: o.needs ?? {},
-        interactive: true,
-        maxTurns: config.settings.runTurnLimit,
-        run: w.rs,
-        beforeModelTurn: async (agent: AgentDef, ctx?: { measured?: { tokens: number; len: number } }) => {
-          const did = await this.compact(w, agent, config, ctx?.measured);
-          return this.drainSteers(w) || did;
-        },
-        onStep: w.stepSave,
-        ...(o.baseline ? { baseline: o.baseline } : {}),
-      },
-      deps,
-    );
-    const verdict = children.healthVerdict();
-    return verdict && res.status === "done" ? { ...res, status: "failed", error: verdict } : res;
-  }
-
-  /** Move accepted steers into the transcript as marked user guidance, effective at the next model turn; persists itself. */
-  private drainSteers(w: TurnWork): boolean {
-    if (!w.rs.steers.length) return false;
-    for (const s of w.rs.steers.splice(0)) {
-      w.transcript.push({ role: "user", content: `${STEWART_GUIDANCE_MARKER}${s.text}`, ...(s.images?.length ? { images: s.images } : {}) });
-    }
-    w.stepSave();
-    return true;
-  }
-
-  /** Summarise older turns near the window; the plan rides in the system prompt. Skipped when the engine owns context. */
-  private async compact(w: TurnWork, agent: AgentDef, config: EffectiveConfig, measured?: { tokens: number; len: number }): Promise<boolean> {
-    const channel = this.deps.channelFor(agent.channel);
-    if ((this.deps.engineFor ?? defaultEngineFor)(channel.cfg.type).caps.ownContext) return false;
-    const did = await compactTranscript({
-      host: this.deps.host,
-      transcript: w.transcript,
-      channel,
-      agent,
-      window: agentContext(agent, config.channels),
-      archivePath: `${w.stateDir}/sessions/${w.sessionId}.archive.jsonl`,
-      signal: w.rs.controller.signal,
-      measured,
-      state: w.compactState,
-    });
-    if (did) this.deps.host.log(`session ${w.sessionId}: transcript compacted`);
-    return did;
-  }
-
   private drive(w: TurnWork, first: TaskResult["baseline"]): Promise<TaskResult> {
-    return drivePlan(w, first, { task: (o) => this.task(w, o), bus: this.deps.bus, persist: () => this.persist(w), config: this.deps.config });
+    return drivePlan(w, first, { task: (o) => task(this.turnEnv(), w, o), bus: this.deps.bus, persist: () => this.persist(w), config: this.deps.config });
   }
 
   private async finish(w: TurnWork, res: TaskResult, first = res.baseline): Promise<void> {
@@ -298,7 +153,7 @@ export class SessionService {
     const { bus } = this.deps;
     try {
       const lead = leadRole(this.deps.config());
-      const w = await this.turnWork(runId, sessionId, rs, lead);
+      const w = await turnWork(this.turnEnv(), runId, sessionId, { rs, lead });
       const plan = await w.plan.resumePlan();
       if (!plan) {
         this.requeueSteers(sessionId, rs, false);

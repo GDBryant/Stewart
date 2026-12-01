@@ -14,6 +14,14 @@ const checkStep = async function* (turn: EngineTurn) {
 };
 
 describe("lead turn checks", () => {
+  it("fresh lead turn event sequence", async () => {
+    const h = harness({ engine: scriptedEngine([said("done")]) });
+    await h.svc.send({ text: "go" });
+    const fin = await h.waitFor("run.finished");
+    expect(fin).toMatchObject({ status: "done" });
+    expect(h.events.map((e) => e.kind)).toEqual(["run.started", "check.result", "run.finished"]);
+  });
+
   it("cancels mid-verify and emits no check.result", async () => {
     let resolveSpawned: () => void = () => {};
     const spawned = new Promise<void>((r) => {

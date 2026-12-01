@@ -5,7 +5,6 @@
   "softLines": 300,
   "maxLines": 500,
   "softAllow": [
-    { "path": "modules/session/src/session.ts", "reason": "split in S2b (2026-12-01 plan)" },
     { "path": "modules/setup/src/assign.ts", "reason": "split in S4 (2026-12-01 plan)" },
     { "path": "modules/setup/src/probe.ts", "reason": "9 lines over; registry and execution are one unit" },
     { "path": "modules/tasks/src/changes.ts", "reason": "split in S4 (2026-12-01 plan)" },
