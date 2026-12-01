@@ -70,3 +70,4 @@ v2 rebuild (now developed on `main`), per `docs/archived_v2/ARCHITECTURE.md`. On
 - 2026-12-01 code-health S1: file-size warning ratchet; new over-limit files and stale exemptions fail the boundary gate.
 - 2026-12-01 code-health S5: `SidecarSupervisor` lifecycle races fixed — generation-keyed launches/retries, callbacks outside the lock, `onExit` sees the post-exit state.
 - 2026-12-01 code-health S6: `SidecarStartup.kt` extracts the platform-free Node-resolution/cancellation/install flow from `StewartProjectService`.
+- 2026-12-01 code-health S2a: `taskRun.ts` split — task contracts in `taskTypes.ts`, per-attempt verify in `taskVerify.ts`; pure move, no API change.

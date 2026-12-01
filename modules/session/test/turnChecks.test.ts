@@ -8,7 +8,51 @@ const said = (text: string) =>
     yield { kind: "finished" as const, reason: "stop" as const };
   };
 
+const checkStep = async function* (turn: EngineTurn) {
+  await turn.tools.find("set_check")!.execute({ command: ["verify-fixture"] }, null, turn.signal);
+  yield* said("done")(turn);
+};
+
 describe("lead turn checks", () => {
+  it("cancels mid-verify and emits no check.result", async () => {
+    let resolveSpawned: () => void = () => {};
+    const spawned = new Promise<void>((r) => {
+      resolveSpawned = r;
+    });
+    const h = harness({ engine: scriptedEngine([checkStep]) });
+    h.setProcHandler((argv) => {
+      if (argv[0] === "verify-fixture") {
+        resolveSpawned();
+        return "never";
+      }
+      return { code: 1 };
+    });
+    const { runId } = await h.svc.send({ text: "go" });
+    await spawned;
+    const finished = h.waitFor("run.finished");
+    expect(h.svc.cancel(runId)).toBe(true);
+    expect(await finished).toMatchObject({ status: "cancelled" });
+    expect(h.events.some((e) => e.kind === "check.result")).toBe(false);
+  });
+
+  it("re-verifies after escalation and finishes done", async () => {
+    let verifyCalls = 0;
+    const base = harness().config;
+    const backup = { ...base.agents[0], id: "backup" };
+    const h = harness({
+      engine: scriptedEngine([checkStep]),
+      config: { ...base, agents: [...base.agents, backup], roles: [{ ...base.roles[0], agent: "a", secondary: "backup" }] },
+    });
+    h.setProcHandler((argv) => {
+      if (argv[0] !== "verify-fixture") return { code: 1 };
+      return { code: verifyCalls++ === 0 ? 1 : 0 };
+    });
+    await h.svc.send({ text: "go" });
+    const fin = await h.waitFor("run.finished");
+    expect(fin).toMatchObject({ status: "done" });
+    expect(h.events.filter((e) => e.kind === "check.result" || e.kind === "run.escalated").map((e) => e.kind)).toEqual(["check.result", "run.escalated", "check.result"]);
+  });
+
   it("passes an edit request that changed no file and reports it as not verified", async () => {
     const h = harness({ engine: scriptedEngine([said("Fixed it.")]) });
     await h.svc.send({ text: "fix the failing test" });

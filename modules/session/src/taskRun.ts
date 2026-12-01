@@ -1,151 +1,17 @@
-import type { AgentDef, Effort, RoleDef } from "@stewart/config";
-import type { ManagedChannel } from "@stewart/channels";
-import type { ChatMessage, HostPort } from "@stewart/kernel";
-import type { ApproveFn, Permissions } from "@stewart/permissions";
-import type { Interaction } from "@stewart/interaction";
+import type { AgentDef, Effort } from "@stewart/config";
 import { questionPrompt } from "@stewart/interaction";
-import type { RunLedger } from "@stewart/ledger";
-import type { RunEvent } from "@stewart/protocol";
-import { agentContext, eligibleChain, effectiveEffort, type EffectiveConfig } from "@stewart/roles-skills";
+import { agentContext, eligibleChain, effectiveEffort } from "@stewart/roles-skills";
 import { maybeDivert } from "./divert.js";
 import { heavyFirst } from "./heavyAgent.js";
-import { engineFor as defaultEngineFor, type Engine, type WriteRecord } from "@stewart/engines";
-import { evidenceText, failureText, healthRepairInstruction, runCheck, type Baseline, type ChangeTracker, type Check, type CheckInput, type CheckResult, type Evidence } from "@stewart/tasks";
-import { ToolRegistry, decide, roleIsReadOnly, type ProjectPaths } from "@stewart/tools";
-import { abortRace, AbortedRun, err, lastReply, newTaskState, type Contract, type ContractCommand, type FinishReason, type RunState, type TaskState } from "./turnState.js";
+import { engineFor as defaultEngineFor } from "@stewart/engines";
+import { failureText, healthRepairInstruction, type Baseline, type CheckResult } from "@stewart/tasks";
+import { ToolRegistry } from "@stewart/tools";
+import { abortRace, AbortedRun, err, lastReply, newTaskState, type FinishReason, type TaskState } from "./turnState.js";
 import { evBase, onEvent } from "./taskEvents.js";
 import { handoverText } from "./handover.js";
 import { cliPolicyGate, policyFailed } from "./policyGate.js";
-import { mergeWrites } from "./changedMerge.js";
-
-export type { Contract, ContractCommand } from "./turnState.js";
-
-export interface TaskSpec {
-  runId: string;
-  /** Child task id; undefined = the lead turn. */
-  taskId?: string;
-  /** Engine session id (child: `${sessionId}/${taskId}`). */
-  sessionId: string;
-  role: RoleDef;
-  /** Handover "Goal:" text. */
-  goal: string;
-  /** Transcript ending with the user message; mutated in place across attempts. */
-  transcript: ChatMessage[];
-  /** Re-evaluated per attempt (plan notes can appear mid-run). */
-  system: () => Promise<string>;
-  tools: ToolRegistry;
-  hostTools?: ToolRegistry;
-  approve: ApproveFn;
-  engineState: Record<string, unknown>;
-  /** Read at verify time (set_check may have added to it). */
-  contract: () => Contract;
-  needs?: { cites?: boolean; needsRead?: boolean; schema?: "health"; mustChange?: boolean };
-  /** Reuse an existing baseline instead of calling tracker.begin (plan milestone tasks). */
-  baseline?: Baseline;
-  /** After the whole chain failed: ask the user once (lead only). */
-  interactive: boolean;
-  /** Turn budget overriding `role.turnBudget` (lead: settings.runTurnLimit). */
-  maxTurns?: number;
-  /** Shared per-run state: controller/signal, event seq, accrued cost, costCapped. */
-  run: RunState;
-  beforeModelTurn?: (agent: AgentDef, ctx?: { measured?: { tokens: number; len: number } }) => Promise<boolean | void>;
-  onWrite?: (w: WriteRecord) => void;
-  onStep?: () => void | Promise<void>;
-}
-
-
-export interface TaskDeps {
-  host: HostPort;
-  bus: { emit(ev: RunEvent): void };
-  permissions: Permissions;
-  /** Required only for `interactive` tasks (the lead). */
-  interaction?: Interaction;
-  channelFor: (id: string) => ManagedChannel;
-  config: () => EffectiveConfig;
-  engineFor?: (channelType: string) => Engine;
-  ledger: RunLedger;
-  tracker: ChangeTracker;
-  paths: ProjectPaths;
-  costCapUsd: number;
-}
-
-export interface TaskResult {
-  status: "done" | "failed" | "cancelled";
-  reason: FinishReason;
-  error?: string;
-  /** Last verify result (absent when no attempt reached verify). */
-  check?: CheckResult;
-  /** tracker.diff(baseline) at the end; undefined when tracking is unavailable. */
-  changed: string[] | undefined;
-  baseline: Baseline;
-  reply: string;
-  agentId?: string;
-  /** The contract used at the last verify (or current one if no verify ran). */
-  contract: Contract;
-}
-
-interface Verify {
-  res: CheckResult;
-  input: CheckInput;
-  contract: Contract;
-}
-
-interface Loop {
-  last: Verify | undefined;
-  prev: AgentDef | undefined;
-  agent: AgentDef | undefined;
-  /** Agent ids already attempted in this chain; feeds the loop-guard divert's `tried` exclusion. */
-  tried: Set<string>;
-}
-
-interface Ctx {
-  spec: TaskSpec;
-  deps: TaskDeps;
-  ts: TaskState;
-  st: Loop;
-}
-
-function inputFor(spec: TaskSpec, ts: TaskState, changed: string[] | undefined): CheckInput {
-  return { reply: lastReply(spec.transcript), writes: ts.writes, changed, reads: ts.reads };
-}
-
-async function gateCommand(c: Ctx, cmd: ContractCommand, n: number): Promise<Evidence | undefined> {
-  const { spec, deps } = c;
-  if (cmd.approved) return undefined;
-  const gate = deps.permissions.gate(spec.runId, spec.run.controller.signal);
-  const call = { id: `check-${spec.taskId ?? spec.role.id}-${n}`, name: "verify_command", arguments: { command: cmd.argv } };
-  const d = await gate(call, { kind: "command", command: cmd.argv.join(" "), cwd: "." }, { roleId: spec.role.id, ...(spec.taskId ? { taskId: spec.taskId } : {}) });
-  return d.kind === "approved" ? undefined : { code: "command_denied", ok: false, detail: `check command not approved: ${cmd.argv.join(" ")}` };
-}
-
-function pathRuleFor(role: RoleDef): ((p: string) => string | null) | undefined {
-  const deny = (p: string) => {
-    const d = decide(role, { kind: "write", path: p });
-    return d.allow ? null : d.reason;
-  };
-  return roleIsReadOnly(role) || role.writePaths.length ? deny : undefined;
-}
-
-async function verify(c: Ctx, baseline: Baseline): Promise<Verify> {
-  const { spec, deps, ts } = c;
-  if (spec.run.controller.signal.aborted) throw new AbortedRun();
-  const contract = spec.contract();
-  const changed = mergeWrites(await abortRace(deps.tracker.diff(baseline), spec.run), ts.writes, deps.paths);
-  const input = inputFor(spec, ts, changed);
-  const cmds = contract.commands.filter((x) => !x.whenChanged || changed === undefined || changed.length > 0);
-  const denied: Evidence[] = [];
-  const approved: string[][] = [];
-  for (const [i, x] of cmds.entries()) {
-    const d = await gateCommand(c, x, i);
-    if (d) denied.push(d);
-    else approved.push(x.argv);
-  }
-  const check: Check = { files: contract.files, commands: approved.length ? approved : undefined, pathRule: pathRuleFor(spec.role), ...spec.needs };
-  const ran = await abortRace(runCheck({ check, input, host: deps.host, cwd: deps.paths.base, signal: spec.run.controller.signal }), spec.run);
-  const res = { passed: ran.passed && !denied.length, evidence: [...denied, ...ran.evidence] };
-  deps.bus.emit({ kind: "check.result", ...evBase(spec), passed: res.passed, evidence: evidenceText(res.evidence) });
-  return { res, input, contract };
-}
+import { verify } from "./taskVerify.js";
+import type { Ctx, TaskDeps, TaskResult, TaskSpec, Verify } from "./taskTypes.js";
 
 /** Turn budgets at or above this run until the model finishes (no cap, no budget notes). */
 export const UNBOUNDED_TURNS = 1000;

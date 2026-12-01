@@ -18,10 +18,11 @@ import { PlanRunner } from "./plan.js";
 import { compactTranscript, expandArchived, type CompactState } from "./compact.js";
 import { planSummary, revertSession, showFileDiff } from "./planOps.js";
 import { drivePlan, leadContract } from "./planDrive.js";
-import { abortRace, AbortedRun, err, newRunState, lastUserText, runOutcome, closeOpenCalls, type RunState } from "./turnState.js";
+import { abortRace, AbortedRun, err, newRunState, lastUserText, runOutcome, closeOpenCalls, type Contract, type RunState } from "./turnState.js";
 import { failedRunEvent, finishedEvent } from "./runEvents.js";
 import { stepSaver } from "./stepSave.js";
-import { runTask, type Contract, type TaskDeps, type TaskResult } from "./taskRun.js";
+import { runTask } from "./taskRun.js";
+import type { TaskDeps, TaskResult } from "./taskTypes.js";
 import { policyApprove } from "./policyApprove.js";
 import { dropSessionArtifacts, loadEngineState, persistTurn } from "./persist.js";
 

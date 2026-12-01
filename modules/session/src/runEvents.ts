@@ -1,6 +1,6 @@
 import type { RunEvent } from "@stewart/protocol";
 import { runOutcome, type RunState } from "./turnState.js";
-import type { TaskResult } from "./taskRun.js";
+import type { TaskResult } from "./taskTypes.js";
 
 function contextAtFailure(rs: RunState): string | undefined {
   const c = rs.engineContext;

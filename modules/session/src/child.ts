@@ -14,8 +14,9 @@ import { HealthTracker } from "./healthJobs.js";
 import { runFunctionTask } from "./functionTask.js";
 import { systemPrompt } from "./lead.js";
 import { policyApprove } from "./policyApprove.js";
-import { err } from "./turnState.js";
-import { runTask, type Contract, type TaskResult } from "./taskRun.js";
+import { err, type Contract } from "./turnState.js";
+import { runTask } from "./taskRun.js";
+import type { TaskResult } from "./taskTypes.js";
 
 const REPLY_CAP = 8000;
 

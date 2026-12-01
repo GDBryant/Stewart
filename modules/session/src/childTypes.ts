@@ -1,6 +1,6 @@
 import type { AgentDef, RoleDef } from "@stewart/config";
 import type { DelegateCheck } from "./delegateArgs.js";
-import type { TaskDeps } from "./taskRun.js";
+import type { TaskDeps } from "./taskTypes.js";
 import type { RunState } from "./turnState.js";
 
 /** Everything ChildRunner needs beyond the shared task-run deps. */

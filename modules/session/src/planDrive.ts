@@ -2,7 +2,8 @@ import type { ChatMessage } from "@stewart/kernel";
 import type { RunEvent } from "@stewart/protocol";
 import type { EffectiveConfig } from "@stewart/roles-skills";
 import { currentMilestone, type Baseline, type ChangeTracker, type Milestone, type Plan } from "@stewart/tasks";
-import type { Contract, TaskResult } from "./taskRun.js";
+import type { Contract } from "./turnState.js";
+import type { TaskResult } from "./taskTypes.js";
 import type { PlanRunner } from "./plan.js";
 import type { Declared } from "./sessionTools.js";
 

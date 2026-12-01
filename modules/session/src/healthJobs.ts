@@ -1,6 +1,6 @@
 import { aggregate, mergeReports, renderMetricsSummary, renderReport, scanMetrics, summarizeMetrics, type FileMetrics, type HealthCoverage, type HealthReport } from "@stewart/code-health";
 import type { ChildDeps, ChildJob } from "./childTypes.js";
-import type { TaskResult } from "./taskRun.js";
+import type { TaskResult } from "./taskTypes.js";
 
 const JSON_BLOCK = /```json\s*\n([\s\S]*?)```/g;
 
