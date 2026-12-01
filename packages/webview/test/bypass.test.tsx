@@ -76,7 +76,7 @@ describe("sidecar.ready", () => {
 
   it("is idempotent and keeps chat items", () => {
     const { bridge, store } = mk();
-    store.send("hi");
+    store.composer.send("hi");
     const n = store.state.items.length;
     act(() => bridge.inbound({ type: "sidecar.ready" }));
     act(() => bridge.inbound({ type: "sidecar.ready" }));

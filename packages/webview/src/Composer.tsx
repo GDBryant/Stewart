@@ -18,10 +18,10 @@ function isImageFile(f: File): boolean {
 function attachFiles(store: Store, files: Iterable<File>): void {
   for (const f of files) {
     if (!isImageFile(f)) {
-      store.rejectAttachment("only PNG, JPEG, GIF and WebP images can be attached");
+      store.composer.rejectAttachment("only PNG, JPEG, GIF and WebP images can be attached");
       continue;
     }
-    dataUriFromFile(f, (uri) => store.addImage(uri));
+    dataUriFromFile(f, (uri) => store.composer.addImage(uri));
   }
 }
 
@@ -44,7 +44,7 @@ function useComposerInsert(store: Store): void {
     if (ins && ins.seq !== appliedInsertSeq.get(store)) {
       appliedInsertSeq.set(store, ins.seq);
       const d = store.state.draft;
-      store.setDraft(d ? `${d}\n${ins.text}` : ins.text);
+      store.composer.setDraft(d ? `${d}\n${ins.text}` : ins.text);
     }
   }, [ins]);
 }
@@ -70,7 +70,7 @@ function useSlashMenu(store: Store): SlashMenuCtl {
     selected: Math.min(sel, Math.max(items.length - 1, 0)),
     setSel,
     complete: (c) => {
-      store.setDraft(slashMenuComplete(c));
+      store.composer.setDraft(slashMenuComplete(c));
       setDismissed(null);
     },
     dismiss: () => setDismissed(draft),
@@ -102,7 +102,7 @@ function slashMenuKey(e: KeyboardEvent, m: SlashMenuCtl): boolean {
 }
 
 function useComposerKeys(store: Store, menu: SlashMenuCtl) {
-  const submit = (queue = false) => store.submit(store.state.draft, queue);
+  const submit = (queue = false) => store.composer.submit(store.state.draft, queue);
   const onKey = (e: KeyboardEvent) => {
     if (menu.open && slashMenuKey(e, menu)) return;
     if (e.key === "Enter" && !e.shiftKey) {
@@ -245,9 +245,9 @@ export function Composer({ store }: { store: Store }) {
           attach(e.dataTransfer?.files ?? []);
         }}
       >
-        <PendingImages images={s.pendingImages} onRemove={(i) => store.removeImage(i)} />
+        <PendingImages images={s.pendingImages} onRemove={(i) => store.composer.removeImage(i)} />
         {s.attachError ? <div class="fail attach-error">{s.attachError}</div> : null}
-        <ComposerTextarea draft={s.draft} busy={busy} onDraft={(t) => store.setDraft(t)} onAttach={attach} onKey={onKey} onBlur={menu.dismiss} />
+        <ComposerTextarea draft={s.draft} busy={busy} onDraft={(t) => store.composer.setDraft(t)} onAttach={attach} onKey={onKey} onBlur={menu.dismiss} />
         <AttachButton onFiles={attach} />
         <ComposerAction store={store} canSend={!!s.draft.trim() || s.pendingImages.length > 0} onStop={() => store.cancel()} submit={submit} />
       </div>

@@ -31,7 +31,7 @@ describe("composer draft across view switches", () => {
   it("keeps text and a pending image across a view switch", () => {
     const { store } = mk();
     fireEvent.input(ta(), { target: { value: "with image" } });
-    act(() => store.addImage("data:image/png;base64,aGk="));
+    act(() => store.composer.addImage("data:image/png;base64,aGk="));
     roundTrip();
     expect(ta().value).toBe("with image");
     expect(store.state.pendingImages).toHaveLength(1);
@@ -54,7 +54,7 @@ describe("composer draft across view switches", () => {
     const { bridge, store } = mk();
     fireEvent.input(ta(), { target: { value: "still here" } });
     act(() => bridge.inbound(ev("run.started", { title: "x" })));
-    act(() => store.send(store.state.draft));
+    act(() => store.composer.send(store.state.draft));
     expect(bridge.sent.filter((m) => m.type === "chat.send")).toHaveLength(0);
     expect(bridge.sent).toContainEqual(expect.objectContaining({ type: "chat.steer", runId: "r1", text: "still here" }));
     expect(store.state.draft).toBe("");
@@ -72,17 +72,17 @@ describe("composer draft across view switches", () => {
 describe("store draft", () => {
   it("setDraft updates state and send clears it", () => {
     const { bridge, store } = mk();
-    act(() => store.setDraft("hello"));
+    act(() => store.composer.setDraft("hello"));
     expect(store.state.draft).toBe("hello");
-    act(() => store.send(store.state.draft));
+    act(() => store.composer.send(store.state.draft));
     expect(store.state.draft).toBe("");
     expect(bridge.sent).toContainEqual(expect.objectContaining({ type: "chat.send", text: "hello" }));
   });
 
   it("send with whitespace-only draft and no images keeps the draft and posts nothing", () => {
     const { bridge, store } = mk();
-    act(() => store.setDraft("   "));
-    act(() => store.send(store.state.draft));
+    act(() => store.composer.setDraft("   "));
+    act(() => store.composer.send(store.state.draft));
     expect(store.state.draft).toBe("   ");
     expect(bridge.sent.filter((m) => m.type === "chat.send")).toHaveLength(0);
   });

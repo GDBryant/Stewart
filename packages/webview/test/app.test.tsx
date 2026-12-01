@@ -277,7 +277,7 @@ describe("webview chat", () => {
 
   it("offers Revert this turn on a failed run's outcome line", () => {
     const { bridge, store } = mk();
-    act(() => store.send("go"));
+    act(() => store.composer.send("go"));
     act(() => {
       bridge.inbound(ev("run.started", { title: "x" }));
       bridge.inbound(ev("run.finished", { status: "failed", error: "nope", outcome: { changed: ["a.ts"], verified: "none" } }));
@@ -398,7 +398,7 @@ describe("webview chat", () => {
 
   it("posts file.diff with the run baseline when a changed file is clicked", () => {
     const { bridge, store } = mk();
-    act(() => store.send("go"));
+    act(() => store.composer.send("go"));
     act(() => {
       bridge.inbound(ev("run.started", { title: "x" }));
       bridge.inbound(ev("run.finished", { status: "done", outcome: { changed: ["src/a.ts"], verified: "none", baseline: "base-1" } }));
@@ -597,19 +597,19 @@ describe("webview images", () => {
 
   it("rejects an oversized image and caps at five attachments", async () => {
     const { store } = mk();
-    act(() => store.addImage(`data:image/png;base64,${"A".repeat(7_000_000)}`));
+    act(() => store.composer.addImage(`data:image/png;base64,${"A".repeat(7_000_000)}`));
     expect(store.state.pendingImages).toHaveLength(0);
     expect(screen.getByText(/exceeds the 5 MB limit/)).toBeTruthy();
-    for (let i = 0; i < 6; i++) act(() => store.addImage("data:image/png;base64,aGk="));
+    for (let i = 0; i < 6; i++) act(() => store.composer.addImage("data:image/png;base64,aGk="));
     expect(store.state.pendingImages).toHaveLength(5);
     expect(screen.getByText(/at most 5 images/)).toBeTruthy();
-    act(() => store.removeImage(0));
+    act(() => store.composer.removeImage(0));
     expect(store.state.pendingImages).toHaveLength(4);
   });
 
   it("drop attaches valid images and rejects the rest of a mixed batch", async () => {
     const { store } = mk();
-    const reject = vi.spyOn(store, "rejectAttachment");
+    const reject = vi.spyOn(store.composer, "rejectAttachment");
     const composer = document.querySelector(".composer") as HTMLElement;
     fireEvent.drop(composer, {
       dataTransfer: { files: [pngFile(), new File(["x"], "a.txt", { type: "text/plain" })] },

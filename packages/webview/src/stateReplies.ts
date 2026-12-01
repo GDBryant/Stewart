@@ -21,7 +21,6 @@ function refreshSummary(m: RefreshReply): string {
   return `models refresh: ${parts.length ? parts.join(", ") : "agents up to date"}`;
 }
 
-/** Inbound bridge replies for Store; run events stay in stateHandlers. */
 export class StoreReplies {
   constructor(private readonly host: Pick<HandlerHost, "getState" | "patch" | "post" | "nextItemSeq" | "nextInsertSeq">) {}
 

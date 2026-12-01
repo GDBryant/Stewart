@@ -44,6 +44,28 @@ describe("composer steer", () => {
     expect(document.querySelector(".outbox")).toBeTruthy();
   });
 
+  it("idle plain Enter posts chat.send", () => {
+    const { bridge } = mk();
+    type("hello");
+    fireEvent.keyDown(ta(), { key: "Enter" });
+    expect(sent(bridge, "chat.send")).toContainEqual(expect.objectContaining({ text: "hello" }));
+    expect(sent(bridge, "chat.steer")).toHaveLength(0);
+  });
+
+  it("a non-empty outbox captures idle Enter as a queued tail", () => {
+    const { bridge, store } = mk();
+    busyRun(bridge);
+    type("after this");
+    fireEvent.keyDown(ta(), { key: "Enter", ctrlKey: true });
+    act(() => bridge.inbound(ev("run.finished", { status: "done" })));
+    expect(sent(bridge, "chat.send")).toHaveLength(1);
+    type("tail");
+    fireEvent.keyDown(ta(), { key: "Enter" });
+    expect(sent(bridge, "chat.send")).toHaveLength(1);
+    expect(store.state.outbox.map((o) => o.text)).toEqual(["after this", "tail"]);
+    expect(store.state.outbox[1].status).toBe("pending");
+  });
+
   it("idle Ctrl+Enter sends normally", () => {
     const { bridge } = mk();
     type("hello");
@@ -64,7 +86,7 @@ describe("composer steer", () => {
     const { bridge, store } = mk();
     act(() => bridge.inbound({ type: "slash.commands", commands: [{ name: "clear", argHint: "", description: "d" }] }));
     busyRun(bridge);
-    act(() => store.submit("/clear"));
+    act(() => store.composer.submit("/clear"));
     expect(sent(bridge, "chat.steer")).toHaveLength(0);
     expect(store.state.outbox.map((o) => o.text)).toEqual(["/clear"]);
   });
@@ -92,8 +114,8 @@ describe("composer steer", () => {
   it("steer ok closes the assistant segment and appends a guidance bubble", () => {
     const { bridge, store } = mk();
     busyRun(bridge);
-    act(() => store.setDraft("nudge"));
-    act(() => store.submit("nudge"));
+    act(() => store.composer.setDraft("nudge"));
+    act(() => store.composer.submit("nudge"));
     act(() => bridge.inbound({ type: "chat.steer.result", ok: true }));
     const g = store.state.items.at(-1);
     expect(g).toMatchObject({ role: "user", text: "nudge", guidance: true });
@@ -104,7 +126,7 @@ describe("composer steer", () => {
   it("steer failure queues an escaped follow-up and shows the warning", () => {
     const { bridge, store } = mk();
     busyRun(bridge);
-    act(() => store.submit("/clear"));
+    act(() => store.composer.submit("/clear"));
     act(() => bridge.inbound({ type: "chat.steer.result", ok: false, reason: "engine unsupported" }));
     expect(store.state.outbox[0].text).toBe("//clear");
     expect(store.state.steerWarning).toContain("this agent can't take guidance mid-run");
@@ -114,12 +136,49 @@ describe("composer steer", () => {
     vi.useFakeTimers();
     const { bridge, store } = mk();
     busyRun(bridge);
-    act(() => store.submit("lost steer"));
-    act(() => store.setDraft("newer draft"));
+    act(() => store.composer.submit("lost steer"));
+    act(() => store.composer.setDraft("newer draft"));
     act(() => { vi.advanceTimersByTime(3100); });
     expect(store.state.draft).toBe("lost steer\nnewer draft");
     expect(store.state.steerWarning).toContain("No confirmation");
     expect(store.state.steerPending).toBe(false);
+  });
+
+  it("steer timeout restores images up to the cap ahead of newer attachments", () => {
+    vi.useFakeTimers();
+    const { bridge, store } = mk();
+    busyRun(bridge);
+    act(() => store.composer.addImage("data:image/png;base64,b2xkMQ=="));
+    act(() => store.composer.addImage("data:image/png;base64,b2xkMg=="));
+    act(() => store.composer.submit("with images"));
+    expect(store.state.pendingImages).toEqual([]);
+    for (const f of ["data:image/png;base64,bmV3MQ==", "data:image/png;base64,bmV3Mg==", "data:image/png;base64,bmV3Mw==", "data:image/png;base64,bmV3NA=="]) act(() => store.composer.addImage(f));
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(store.state.pendingImages).toEqual([
+      "data:image/png;base64,b2xkMQ==",
+      "data:image/png;base64,bmV3MQ==",
+      "data:image/png;base64,bmV3Mg==",
+      "data:image/png;base64,bmV3Mw==",
+      "data:image/png;base64,bmV3NA==",
+    ]);
+    expect(store.state.draft).toBe("with images");
+  });
+
+  it("chat.cleared mid-steer discards the restore and ignores the late ack", () => {
+    vi.useFakeTimers();
+    const { bridge, store } = mk();
+    busyRun(bridge);
+    act(() => store.composer.addImage("data:image/png;base64,aW1n"));
+    act(() => store.composer.submit("lost steer"));
+    act(() => store.composer.setDraft("newer draft"));
+    act(() => bridge.inbound(ev("chat.cleared", {})));
+    expect(store.state.steerPending).toBe(false);
+    act(() => { vi.advanceTimersByTime(3100); });
+    expect(store.state.draft).toBe("newer draft");
+    expect(store.state.pendingImages).toEqual([]);
+    expect(store.state.steerWarning).toBeUndefined();
+    act(() => bridge.inbound({ type: "chat.steer.result", ok: true }));
+    expect(store.state.items.some((i) => i.guidance)).toBe(false);
   });
 });
 
@@ -149,7 +208,7 @@ describe("outbox", () => {
     act(() => bridge.inbound({ type: "chat.send.result", ok: true, runId: "r2" }));
     expect(store.state.outboxSending).toBe(true);
     type("second");
-    act(() => store.submit("second", true));
+    act(() => store.composer.submit("second", true));
     act(() => bridge.inbound(ev("run.started", { runId: "r2" })));
     expect(store.state.outboxSending).toBeUndefined();
     act(() => bridge.inbound(ev("run.finished", { status: "done", runId: "r2" })));
@@ -160,7 +219,7 @@ describe("outbox", () => {
     const { bridge, store } = mk();
     queueOne(bridge, "first");
     type("second");
-    act(() => store.submit("second", true));
+    act(() => store.composer.submit("second", true));
     act(() => bridge.inbound(ev("run.finished", { status: "done" })));
     act(() => bridge.inbound({ type: "chat.send.result", ok: false, error: "no lead" }));
     expect(store.state.outbox[0]).toMatchObject({ text: "first", status: "failed", error: "no lead" });
@@ -184,7 +243,7 @@ describe("outbox", () => {
     const { bridge, store } = mk();
     queueOne(bridge, "/clear");
     type("second");
-    act(() => store.submit("second", true));
+    act(() => store.composer.submit("second", true));
     act(() => bridge.inbound(ev("run.finished", { status: "done" })));
     act(() => bridge.inbound({ type: "chat.send.result", ok: true }));
     expect(sent(bridge, "chat.send").map((m) => (m as { text: string }).text)).toEqual(["/clear", "second"]);
@@ -196,7 +255,7 @@ describe("outbox", () => {
     fireEvent.click(screen.getByText("Edit"));
     expect(store.state.outbox).toHaveLength(0);
     expect(store.state.draft).toBe("after this");
-    act(() => store.submit("after this", true));
+    act(() => store.composer.submit("after this", true));
     expect(store.state.outbox).toHaveLength(1);
     const remove = document.querySelector(".outbox-row .deny") as HTMLButtonElement;
     fireEvent.click(remove);

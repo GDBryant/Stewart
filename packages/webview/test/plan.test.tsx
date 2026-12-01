@@ -46,7 +46,7 @@ describe("plan card", () => {
     const anchored = store.state.items.find((i) => i.plan);
     expect(anchored?.plan?.milestones.map((m) => m.status)).toEqual(["done", "done"]);
 
-    act(() => store.send("next question"));
+    act(() => store.composer.send("next question"));
     expect(planIdx()).toBeGreaterThanOrEqual(0);
     expect(itemIdx("next question")).toBeGreaterThan(planIdx());
   });
@@ -88,7 +88,7 @@ describe("plan card", () => {
     expect(store.state.plan).toBeUndefined();
     expect(store.state.items.at(-1)?.plan?.goal).toBe("g");
 
-    act(() => store.send("more"));
+    act(() => store.composer.send("more"));
     expect(itemIdx("more")).toBeGreaterThan(planIdx());
   });
 

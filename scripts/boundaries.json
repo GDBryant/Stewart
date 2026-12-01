@@ -10,7 +10,7 @@
     { "path": "modules/tasks/src/changes.ts", "reason": "split in S4 (2026-12-01 plan)" },
     { "path": "packages/core/src/handlers/setup.ts", "reason": "split in S4 (2026-12-01 plan)" },
     { "path": "packages/webview/src/rolesSection.tsx", "reason": "split in S3c (2026-12-01 plan)" },
-    { "path": "packages/webview/src/state.ts", "reason": "split in S3b (2026-12-01 plan)" }
+    { "path": "packages/webview/src/state.ts", "reason": "thin bridge-command facade; no cohesive group left" }
   ],
   "forbidden": [
     {
