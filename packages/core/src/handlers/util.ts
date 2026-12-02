@@ -68,7 +68,45 @@ export function applyProbes(core: CoreCtx, config: EffectiveConfig): EffectiveCo
       ch.modelCaps[model] = mergeProbeCaps(ch.modelCaps[model], entry.caps);
     }
   }
+  fillWindows(core, config);
   return config;
+}
+
+/** Per channel `modelCaps` object: the models whose window came from the bundled catalog (a live list may still replace it). */
+const catalogFilled = new WeakMap<object, Set<string>>();
+
+/**
+ * Fill a window nobody set: user config and probes (merged above) win, then the cached live /models
+ * window, then the bundled catalog. Ollama is skipped: its server-side `numCtx` is the real window.
+ * `late` (a live list that arrived after the first fill) may replace a catalog-sourced value, never a user/probe one.
+ */
+function fillWindows(core: CoreCtx, config: EffectiveConfig, late = false): void {
+  for (const ch of config.channels) {
+    if (ch.type === "ollama") continue;
+    const models = new Set([...Object.keys(ch.modelCaps), ...config.agents.filter((a) => a.channel === ch.id).map((a) => a.model)]);
+    const fromCatalog = catalogFilled.get(ch.modelCaps) ?? new Set<string>();
+    catalogFilled.set(ch.modelCaps, fromCatalog);
+    for (const model of models) fillWindow(ch, model, { liveWindow: core.priceCache.get(ch.id)?.[model]?.contextTokens, replaceable: late && fromCatalog.has(model) }, fromCatalog);
+  }
+}
+
+function fillWindow(ch: EffectiveConfig["channels"][number], model: string, { liveWindow, replaceable }: { liveWindow: number | undefined; replaceable: boolean }, fromCatalog: Set<string>): void {
+  if (ch.modelCaps[model]?.contextTokens !== undefined && !replaceable) return;
+  const window = liveWindow ?? lookupModelInfo(ch.type, model)?.contextTokens;
+  if (window === undefined) return;
+  (ch.modelCaps[model] ??= {}).contextTokens = window;
+  if (liveWindow === undefined) fromCatalog.add(model);
+  else fromCatalog.delete(model);
+}
+
+/** Best-effort: fetch each channel's live /models list once, then re-fold windows into every project's config. */
+export async function primePriceCache(core: CoreCtx, projectConfigs: EffectiveConfig[]): Promise<void> {
+  const ids = new Set(projectConfigs.flatMap((c) => c.channels.map((ch) => ch.id)));
+  await Promise.all([...ids].map(async (id) => {
+    const ch = core.channelService.get(id);
+    if (ch && !core.priceCache.has(id)) core.priceCache.set(id, await ch.priceList().catch(() => undefined));
+  }));
+  for (const c of projectConfigs) fillWindows(core, c, true);
 }
 
 /** Merge qualification records into one model's caps on a caps-carrying object (channel def or channel cfg). */

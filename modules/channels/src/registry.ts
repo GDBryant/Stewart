@@ -1,4 +1,4 @@
-import type { ChannelAdapter, ChannelConfig, ChatEvent, ChatRequest } from "./types.js";
+import type { ChannelAdapter, ChannelConfig, ChatEvent, ChatRequest, PriceEntry } from "./types.js";
 import { capsFor } from "@stewart/models";
 import { ChannelError, BusinessPolicyError } from "./types.js";
 import { applyOutbound, type RuleId, type Violation } from "@stewart/business-policy";
@@ -216,8 +216,8 @@ export class ManagedChannel {
     return this.effortSupport(model);
   }
 
-  /** Live pricing when the adapter supports it; undefined when it doesn't or reports none. */
-  async priceList(): Promise<Record<string, { inPerMTok: number; outPerMTok: number }> | undefined> {
+  /** Live pricing (and window, when the provider reports one) when the adapter supports it; undefined when it doesn't or reports none. */
+  async priceList(): Promise<Record<string, PriceEntry> | undefined> {
     if (!this.adapter.priceList) return undefined;
     try {
       const p = await this.adapter.priceList(this.cfg, this.secret);

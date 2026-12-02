@@ -23,7 +23,7 @@ export interface ModelProfile {
   price?: { inPerMTok: number; outPerMTok: number; source: "agent" | "live" | "catalog" };
   costBlended?: number;
   costTier?: CostTier;
-  /** Usable context window in tokens: `numCtx` (server-side actual) > `contextTokens` > catalog. Unknown stays undefined. */
+  /** Usable context window in tokens: `numCtx` (server-side actual) > user `contextTokens` > live /models window > catalog. Unknown stays undefined. */
   contextTokens?: number;
 }
 
@@ -59,7 +59,7 @@ export function profileFromChannel(
   const channelType = ch?.type ?? "";
   const price = resolvePrice(ref, live, channelType);
   const costBlended = blendedCost(price);
-  const contextTokens = caps.numCtx ?? caps.contextTokens ?? (channelType ? lookupModelInfo(channelType, ref.model)?.contextTokens : undefined);
+  const contextTokens = caps.numCtx ?? caps.contextTokens ?? live?.[ref.model]?.contextTokens ?? (channelType ? lookupModelInfo(channelType, ref.model)?.contextTokens : undefined);
   return {
     channelId: ref.channel,
     channelType,

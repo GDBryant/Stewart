@@ -117,6 +117,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const core = new Core({
     defaults: {},
+    liveWindows: true,
     userConfig: dirStore(await host.userConfigDir()),
     projectConfig: async () => dirStore(await host.projectConfigDir()),
     emitEvent: (ev: RunEvent) => ref.current?.webview.postMessage({ type: "event", ev }),

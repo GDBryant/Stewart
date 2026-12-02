@@ -36,6 +36,13 @@ export class BusinessPolicyError extends Error {
   }
 }
 
+/** One live /models price-list entry: USD per million tokens, plus the window in tokens when the provider reports one. */
+export interface PriceEntry {
+  inPerMTok: number;
+  outPerMTok: number;
+  contextTokens?: number;
+}
+
 export interface ChannelConfig {
   id: string;
   type: string;
@@ -58,8 +65,8 @@ export interface ChannelAdapter {
   effortSupport?(cfg?: ChannelConfig): Promise<boolean | undefined>;
   /** Stream a chat request; yields ChatEvents until done. */
   chat(cfg: ChannelConfig, secret: string | undefined, req: ChatRequest): AsyncIterable<ChatEvent>;
-  /** Optional: live per-model pricing in USD per million tokens (e.g. OpenRouter /models). Undefined when the channel reports none. */
-  priceList?(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, { inPerMTok: number; outPerMTok: number }> | undefined>;
+  /** Optional: live per-model pricing in USD per million tokens, with the window when the provider reports one (e.g. OpenRouter /models `context_length`). Undefined when the channel reports none. */
+  priceList?(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, PriceEntry> | undefined>;
   /** Optional: generate an image; channels without it fall back to diagram-as-code. */
   generateImage?(cfg: ChannelConfig, secret: string | undefined, model: string, prompt: string): Promise<{ base64: string }>;
 }

@@ -10,6 +10,7 @@ runStdio((ctx) =>
     ids: counterIds(),
     emitEvent: (ev) => ctx.emit(ev),
     defaults: {},
+    liveWindows: true,
     userConfig: ctx.store,
     projectConfig: async () => ctx.projectStore,
     debugSinkFactory: ({ retainDays }) => new FileDebugSink({ dir: ctx.logDir, retainDays }),

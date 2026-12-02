@@ -47,6 +47,24 @@ describe("profileFromChannel", () => {
     expect(high.costTier).toBe("high");
   });
 
+  it("context precedence: numCtx > user contextTokens > live > catalog", () => {
+    const live: PriceMap = { "gpt-5-mini": { inPerMTok: 9, outPerMTok: 9, contextTokens: 128000 } };
+    const ref = { channel: "c", model: "gpt-5-mini" };
+    // live window beats the bundled catalog (400000 for gpt-5-mini)
+    expect(profileFromChannel(cfg("openai"), ref, live).contextTokens).toBe(128000);
+    // user config beats live
+    expect(profileFromChannel(cfg("openai", { "gpt-5-mini": { contextTokens: 64000 } }), ref, live).contextTokens).toBe(64000);
+    // numCtx (server-side actual) beats everything
+    expect(profileFromChannel(cfg("openai", { "gpt-5-mini": { numCtx: 16384, contextTokens: 64000 } }), ref, live).contextTokens).toBe(16384);
+  });
+
+  it("context falls back to the catalog when live has no window; unknown models stay undefined", () => {
+    const liveNoCtx: PriceMap = { "gpt-5-mini": { inPerMTok: 9, outPerMTok: 9 } };
+    expect(profileFromChannel(cfg("openai"), { channel: "c", model: "gpt-5-mini" }, liveNoCtx).contextTokens).toBe(400000);
+    expect(profileFromChannel(cfg("openai"), { channel: "c", model: UNKNOWN }, liveNoCtx).contextTokens).toBeUndefined();
+    expect(profileFromChannel(cfg("openai"), { channel: "c", model: "gpt-5-mini" }).contextTokens).toBe(400000);
+  });
+
   it("ollama channel is catalog-priced at 0 and tiered free", () => {
     const p = profileFromChannel(cfg("ollama"), { channel: "local", model: "llama3" });
     expect(p.price).toEqual({ inPerMTok: 0, outPerMTok: 0, source: "catalog" });

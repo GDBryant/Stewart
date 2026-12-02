@@ -36,3 +36,25 @@ Widen the shared `/models` parse in `openai.ts` to capture `context_length` and 
 - `pnpm check:boundaries` (raw `context_length` reads forbidden — reads go through the adapter).
 - `pnpm -r test` on `channels` + `core`.
 - `pnpm check:docs` (ARCHITECTURE_NOW must note the widened `/models` parse once merged).
+
+## M2 — review gaps found and fixed (2026-12-02)
+
+Critical review of the M1 commit found the window stopped at the `/models` parse:
+
+1. **Type seams still dropped it** — `ChannelAdapter.priceList`, `ManagedChannel.priceList` and the core `priceCache` were typed without `contextTokens`, so the widened record only survived at runtime. Fixed with a shared `PriceEntry` type in `channels/types.ts` used at all three seams (exported from `@stewart/channels`).
+2. **`profileFromChannel` ignored `live` for the window** — the `PriceMap` arg was only used for price. Fixed: window precedence is now `numCtx` > user `contextTokens` > live > catalog.
+3. **The run path never saw the live window** — execution resolves caps from `modelCaps` only. Fixed without a new write path: `handleChannelProbe` folds the live window into the cached probe caps (`withLiveContext`, skipped when the user's config has a value), and the existing `applyProbes` merge carries it to every run path (compaction window, refusal, divert ranking, qualification).
+4. **No user edit UI** (plan §5 noted it as out of scope; user requested it). Built: the agent row's `Nk` button (title shows the winning source) opens an inline editor — Save writes `modelCaps[model].contextTokens` into `channels.yaml` via the raw file (`webview/src/ctxEdit.ts`), Clear removes it and prunes emptied objects.
+
+Tests: `modules/models/test/profile.test.ts` (precedence incl. live-beats-catalog, user-beats-live, numCtx-beats-all, live-without-window → catalog), `packages/core/test/channelPricing.test.ts` (probe folds live window into cached caps and config `modelCaps`; user-set value wins; no window invented), `packages/webview/test/agentCtx.test.tsx` (source display, save, clear, pruning, validation, missing-file error).
+
+## M3 — review fixes (2026-12-02)
+
+1. **Source label** — the summary's `modelCaps` is already probe/live/catalog-merged, so the UI read "config" for any value. `ctxInfo` now takes the user's value from the raw `channels.yaml` (`readChannelContext`); a core-merged value is labelled `resolved`.
+2. **Window without a probe** — the fold moved from `handleChannelProbe` into `applyProbes` (`fillWindows`), and `Core.primeWindows` (`CoreDeps.liveWindows`, on in sidecar + VS Code) fetches `/models` at attach/reload, so a restart no longer falls back to 32k.
+3. **Catalog window on the run path** — `fillWindows` falls back to the catalog window (skipped for ollama); a late live value may replace a catalog-filled one, never a user/probe value.
+4. **Editor** — `editChannelContext` edits the yaml `Document` in place (comments/other keys kept).
+5. **Default** — one named `DEFAULT_CONTEXT` in the webview (can't import `@stewart/models` without bundling the catalog).
+
+§5's "no edit UI" is superseded by M2/M3.
+

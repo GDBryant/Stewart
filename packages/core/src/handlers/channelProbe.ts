@@ -48,10 +48,11 @@ export async function handleChannelProbe(core: CoreCtx, params: unknown): Promis
   try {
     const caps = await ch.probeCaps(p.model);
     const merged = await withBenchPerf(core, ch, { model: p.model, bench: p.bench, caps, prior: hit?.caps.perf });
+    const catalog = await catalogFor(core, ch, p.model);
     const probedAt = core.clock.now();
     core.probeCache.set(cacheKey, { caps: merged, probedAt });
     applyProbes(core, ctx.config);
-    return { ok: true, caps: merged, probedAt, cached: false, catalog: await catalogFor(core, ch, p.model) };
+    return { ok: true, caps: merged, probedAt, cached: false, catalog };
   } catch (e) {
     return { ok: false, error: errorMessage(e) };
   }

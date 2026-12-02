@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import type { Store } from "./state.js";
 import type { AgentSummary, ChannelSummary } from "./bridge.js";
 import { agentCosts } from "./bridge.js";
+import { editChannelContext, readChannelContext } from "./ctxEdit.js";
 
 /** An agent is unmetered when its billing says so, or when an openai-compatible channel (other than aif) has no billing set. */
 export function isUnmeteredAgent(item: AgentSummary, ch: ChannelSummary | undefined): boolean {
@@ -25,8 +26,59 @@ function CapBadges({ caps }: { caps: Record<string, unknown> }) {
       {caps.reasoning ? <span class="badge">reasoning</span> : null}
       {caps.imageGen ? <span class="badge">imageGen</span> : null}
       <ReasoningHint suggest={caps.reasoningSuggest} />
-      {typeof caps.contextTokens === "number" ? <span class="badge">{Math.round(caps.contextTokens / 1000)}k</span> : null}
     </>
+  );
+}
+
+/** Mirrors `DEFAULT_CONTEXT` (@stewart/models); the webview can't import models without bundling the catalog. */
+const DEFAULT_CONTEXT = 32768;
+const posNum = (v: unknown): number | undefined => (typeof v === "number" && v > 0 ? v : undefined);
+
+/**
+ * Effective context window + its source: the user's own channels.yaml value > probe caps > listed
+ * window (live / catalog) > the core-resolved caps > qualification > the default. `configCtx` comes from the
+ * raw file because the summary's `modelCaps` already has probe/live/catalog values merged in.
+ */
+function ctxInfo(
+  configCtx: number | undefined,
+  resolved: Record<string, unknown>,
+  probe: { caps?: Record<string, unknown>; catalog?: { contextTokens?: number; source: string } } | undefined,
+  qualCtx: number | undefined,
+): { tokens: number; source: string } {
+  if (configCtx !== undefined) return { tokens: configCtx, source: "config" };
+  const probed = posNum(probe?.caps?.contextTokens);
+  if (probed !== undefined) return { tokens: probed, source: "probe" };
+  const listed = posNum(probe?.catalog?.contextTokens);
+  if (listed !== undefined) return { tokens: listed, source: probe?.catalog?.source === "live" ? "live" : "catalog" };
+  const core = posNum(resolved.contextTokens);
+  if (core !== undefined) return { tokens: core, source: "resolved" };
+  const qual = posNum(qualCtx);
+  if (qual !== undefined) return { tokens: qual, source: "qualification" };
+  return { tokens: DEFAULT_CONTEXT, source: "default" };
+}
+
+function CtxEditor({ channelId, model, current, store, onDone }: { channelId: string; model: string; current: number; store: Store; onDone(): void }) {
+  const [draft, setDraft] = useState(String(current));
+  const [error, setError] = useState<string>();
+  const apply = (tokens: number | null) => {
+    const res = editChannelContext(store.state.config?.files["channels.yaml"], channelId, model, tokens);
+    if (res.kind === "error") return setError(res.error);
+    store.saveFile("channels.yaml", res.yaml);
+    store.requestConfig();
+    onDone();
+  };
+  const save = () => {
+    const n = Number(draft);
+    if (!Number.isInteger(n) || n <= 0) return setError("token count must be a whole number above 0");
+    apply(n);
+  };
+  return (
+    <span class="ctx-edit">
+      <input type="number" aria-label="context tokens" value={draft} min={1} onChange={(e) => { setDraft(e.currentTarget.value); setError(undefined); }} />
+      <button class="small" onClick={save}>Save</button>
+      <button class="small" title="Remove the config value so the probed window applies again" onClick={() => apply(null)}>Clear</button>
+      {error ? <span class="fail">{error}</span> : null}
+    </span>
   );
 }
 
@@ -67,12 +119,21 @@ export function AgentExtra({ item, channels, store }: { item: AgentSummary; chan
   const qualStored = (ch?.modelCaps?.[item.model] as Record<string, unknown> | undefined)?.qualified as { agent?: { passed: boolean; version?: number; context?: number }; function?: { passed: boolean; version?: number } } | undefined;
   const merged = { ...staticCaps, ...(probe?.caps ?? {}) };
   const caps = typeof merged.contextTokens === "number" || qualStored?.agent?.context === undefined ? merged : { ...merged, contextTokens: qualStored.agent.context };
+  const ctx = ctxInfo(readChannelContext(store.state.config?.files["channels.yaml"], item.channel, item.model), staticCaps, probe, qualStored?.agent?.context);
   const qual = store.state.qualResults[`${item.channel}:${item.model}`] ?? qualStored;
   const [pending, setPending] = useState<{ prev: unknown } | null>(null);
   const waiting = pending !== null && pending.prev === probe;
+  const [editing, setEditing] = useState(false);
   return (
     <span class="extra">
       <AgentBadges item={item} ch={ch} channels={channels} caps={caps} />
+      {editing ? (
+        <CtxEditor channelId={item.channel} model={item.model} current={ctx.tokens} store={store} onDone={() => setEditing(false)} />
+      ) : (
+        <button class="small" title={`context window: ${ctx.tokens} tokens (source: ${ctx.source})`} onClick={() => setEditing(true)}>
+          {Math.round(ctx.tokens / 1000)}k
+        </button>
+      )}
       <ProbeStatus probe={probe} waiting={waiting} />
       <QualStatus qual={qual} />
       <button class="small" onClick={() => { store.qualifyModel(item.channel, item.model); store.requestConfig(); }}>Qualify</button>

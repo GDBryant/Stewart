@@ -21,6 +21,8 @@ export interface CoreDeps {
   /** Shipped default config layer. */
   defaults: Record<string, string | undefined>;
   emitEvent(ev: RunEvent): void;
+  /** Hosts set this: fetch each channel's live /models list in the background at attach/reload so context windows are known without a probe. Off by default (tests with scripted fetchers). */
+  liveWindows?: boolean;
   /** Built when settings.log.level is not `off`; rebuilt when level or retainDays change. Default: no-op. */
   debugSinkFactory?: (opts: { level: Exclude<DebugLevel, "off">; retainDays: number }) => DebugSink;
   /** Engine override (tests); defaults to @stewart/engines' engineFor. */
@@ -47,7 +49,7 @@ export interface CoreCtx {
   clock: Clock;
   readonly channelService: ChannelService;
   readonly probeCache: Map<string, { caps: Partial<ModelCaps>; probedAt: number }>;
-  readonly priceCache: Map<string, Record<string, { inPerMTok: number; outPerMTok: number }> | undefined>;
+  readonly priceCache: Map<string, Record<string, import("@stewart/channels").PriceEntry> | undefined>;
   readonly wsScan: Map<string, { info: WorkspaceInfo; at: number }>;
   /** Per-project setup quick-probe queues (smoke tests), created on first setup.probe.* call. */
   readonly probeRunners: Map<string, SetupProbeRunner>;

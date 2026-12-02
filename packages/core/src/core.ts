@@ -25,7 +25,7 @@ import * as qualify from "./handlers/qualify.js";
 import * as models from "./handlers/models.js";
 import * as slash from "./handlers/slash.js";
 import { createProbeLoop } from "./probeLoop.js";
-import { applyProbes } from "./handlers/util.js";
+import { applyProbes, primePriceCache } from "./handlers/util.js";
 import type { CoreCtx, CoreDeps, ProjectCtx } from "./handlers/types.js";
 
 export type { CoreDeps, ProjectCtx } from "./handlers/types.js";
@@ -37,7 +37,7 @@ export class Core implements CoreCtx {
   readonly channelService: ChannelService;
   probeCache = new Map<string, { caps: Partial<ModelCaps>; probedAt: number }>();
   /** Live price lists fetched once per channel (undefined = unsupported or failed). */
-  priceCache = new Map<string, Record<string, { inPerMTok: number; outPerMTok: number }> | undefined>();
+  priceCache = new Map<string, Record<string, import("@stewart/channels").PriceEntry> | undefined>();
   /** Workspace scan cache, 24h TTL — shared by setup.recommend and the task classifier. */
   wsScan = new Map<string, { info: WorkspaceInfo; at: number }>();
   readonly probeRunners = new Map<string, SetupProbeRunner>();
@@ -128,7 +128,14 @@ export class Core implements CoreCtx {
       this.probeRunners.delete(projectId);
     }
     await this.rebuildChannels(config, host);
+    this.primeWindows();
     return config;
+  }
+
+  /** Fire-and-forget: learn live context windows once channels exist; failures leave the catalog/default in place. */
+  private primeWindows(): void {
+    if (!this.deps.liveWindows) return;
+    void primePriceCache(this, [...this.projects.values()].map((p) => p.config)).catch(() => undefined);
   }
 
   private async rebuildChannels(config: EffectiveConfig, host: HostPort): Promise<void> {
@@ -162,6 +169,7 @@ export class Core implements CoreCtx {
     ctx.config = nextConfig;
     this.applyDebug(nextConfig);
     await this.rebuildChannels(ctx.config, ctx.host);
+    this.primeWindows();
     return { config: ctx.config, suppressed: false };
   }
 
