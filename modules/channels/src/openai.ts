@@ -1,4 +1,4 @@
-import type { ChannelAdapter, ChannelConfig, ChannelDeps, ChatEvent, ChatRequest } from "./types.js";
+import type { ChannelAdapter, ChannelConfig, ChannelDeps, ChatEvent, ChatRequest, PriceEntry } from "./types.js";
 import { ChannelError } from "./types.js";
 import { probeReasoningControl, reasoningBody, reasoningField, suggestReasoningField } from "./openaiReasoning.js";
 import { firstTokenDeadline } from "./transient.js";
@@ -71,6 +71,20 @@ function chatBody(cfg: ChannelConfig, req: ChatRequest): string {
   });
 }
 
+/** One /models entry parsed to a price record, or undefined when it carries no price and no window. */
+function parsePriceEntry(m: { pricing?: { prompt?: string; completion?: string }; context_length?: number }): PriceEntry | undefined {
+  const pin = Number(m.pricing?.prompt);
+  const pout = Number(m.pricing?.completion);
+  const ctx = Number(m.context_length);
+  const hasCtx = Number.isFinite(ctx) && ctx > 0;
+  const hasPrice = Number.isFinite(pin) && Number.isFinite(pout) && (pin > 0 || pout > 0);
+  if (!hasPrice && !hasCtx) return undefined;
+  // Without pricing the entry still keeps the window (zero prices) so callers can learn the window.
+  return hasPrice
+    ? { inPerMTok: pin * 1e6, outPerMTok: pout * 1e6, ...(hasCtx ? { contextTokens: ctx } : {}) }
+    : { inPerMTok: 0, outPerMTok: 0, contextTokens: ctx };
+}
+
 /** OpenAI-compatible channel: SSE streaming, GET /models, dummy-tool capability probe. */
 export class OpenAICompatAdapter implements ChannelAdapter {
   readonly type = "openai-compatible";
@@ -92,23 +106,15 @@ export class OpenAICompatAdapter implements ChannelAdapter {
   }
 
   /** OpenRouter-style /models entries carry pricing.{prompt,completion} as USD-per-token strings and an optional `context_length`. */
-  async priceList(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }> | undefined> {
+  async priceList(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, PriceEntry> | undefined> {
     const r = await this.deps.fetcher(url(cfg, "/models"), { headers: this.headers(cfg, secret) });
     if (r.status !== 200) throw new ChannelError(`GET /models → ${r.status}`, r.status);
     const j = JSON.parse(await new Response(r.body).text());
-    const out: Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }> = {};
+    const out: Record<string, PriceEntry> = {};
     for (const m of (j.data ?? []) as { id?: string; pricing?: { prompt?: string; completion?: string }; context_length?: number }[]) {
-      const pin = Number(m.pricing?.prompt);
-      const pout = Number(m.pricing?.completion);
-      const ctx = Number(m.context_length);
-      const hasPrice = m.id && Number.isFinite(pin) && Number.isFinite(pout) && (pin > 0 || pout > 0);
-      const hasCtx = Number.isFinite(ctx) && ctx > 0;
-      if (hasPrice) {
-        out[m.id] = { inPerMTok: pin * 1e6, outPerMTok: pout * 1e6, ...(hasCtx ? { contextTokens: ctx } : {}) };
-      } else if (hasCtx) {
-        // Entry has a usable context window but no pricing: keep the context so callers can still learn the window.
-        out[m.id] = { inPerMTok: 0, outPerMTok: 0, contextTokens: ctx };
-      }
+      if (!m.id) continue;
+      const entry = parsePriceEntry(m);
+      if (entry) out[m.id] = entry;
     }
     return Object.keys(out).length ? out : undefined;
   }
