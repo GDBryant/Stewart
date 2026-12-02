@@ -5,6 +5,7 @@ build/
 *.iml
 out/
 .env
+.claude/
 
 bin/
 .kotlin/
