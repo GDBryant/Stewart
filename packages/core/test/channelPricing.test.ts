@@ -162,4 +162,52 @@ describe("channel.probe catalog info", () => {
     await tick();
     expect(calls).toBe(0);
   });
+
+  function windowAdapter(window: number | undefined, calls: number[]): ChannelAdapter {
+    return {
+      type: "fake",
+      listModels: async () => ["gpt-5-mini"],
+      probeCaps: async () => ({}),
+      chat: async function* (): AsyncIterable<ChatEvent> {},
+      probeContextWindow: async () => { calls.push(1); return window; },
+    };
+  }
+
+  it("a probe folds the declared context window into the probed caps and the run-path caps", async () => {
+    const calls: number[] = [];
+    const core = catalogCore(windowAdapter(262144, calls));
+    await core.attachProject("p", fakeHost().host);
+    const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as { ok: boolean; caps: Record<string, unknown> };
+    expect(calls).toHaveLength(1);
+    expect(r.caps.contextTokens).toBe(262144);
+    expect((await modelCaps(core))?.["gpt-5-mini"]?.contextTokens).toBe(262144);
+  });
+
+  it("a user-set contextTokens beats the probe's declared window", async () => {
+    const yaml = "version: 1\nitems:\n  - id: c1\n    type: fake\n    modelCaps:\n      gpt-5-mini:\n        contextTokens: 50000\n";
+    const calls: number[] = [];
+    const core = catalogCore(windowAdapter(262144, calls), yaml);
+    await core.attachProject("p", fakeHost().host);
+    const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as { caps: Record<string, unknown> };
+    expect(calls).toHaveLength(0);
+    expect(r.caps.contextTokens).toBeUndefined();
+    expect((await modelCaps(core))?.["gpt-5-mini"]?.contextTokens).toBe(50000);
+  });
+
+  it("no declared window (accepted prompt) leaves the caps window-free; a probe failure is swallowed", async () => {
+    const calls: number[] = [];
+    const core = catalogCore(windowAdapter(undefined, calls));
+    await core.attachProject("p", fakeHost().host);
+    const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as { ok: boolean; caps: Record<string, unknown> };
+    expect(r.ok).toBe(true);
+    expect(r.caps.contextTokens).toBeUndefined();
+    const calls2: number[] = [];
+    const failing = windowAdapter(undefined, calls2);
+    failing.probeContextWindow = async () => { throw new Error("down"); };
+    const core2 = catalogCore(failing);
+    await core2.attachProject("p", fakeHost().host);
+    const r2 = (await core2.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as { ok: boolean; caps: Record<string, unknown> };
+    expect(r2.ok).toBe(true);
+    expect(r2.caps.contextTokens).toBeUndefined();
+  });
 });

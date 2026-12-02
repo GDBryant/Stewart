@@ -105,6 +105,26 @@ export class OpenAICompatAdapter implements ChannelAdapter {
     return [...new Set([...names, ...(cfg.extraModels ?? [])])];
   }
 
+  /**
+   * Server-declared context window: one oversized no-tool prompt. Providers that reject it (vLLM-style 400)
+   * name the limit in the error ("maximum context length is N tokens"); an accepted prompt proves no limit
+   * within reach, so the window is returned only on a named limit. The ~352k filler is a cost/coverage
+   * choice: a rejected prompt bills nothing while an accepted one is priced normally (≈$0.38 at AIF), and
+   * windows above ~352k (e.g. a 1M model) stay user-configured.
+   */
+  async probeContextWindow(cfg: ChannelConfig, secret: string | undefined, model: string): Promise<number | undefined> {
+    const filler = "hi ".repeat(352_000);
+    const r = await this.deps.fetcher(url(cfg, "/chat/completions"), {
+      method: "POST",
+      headers: this.headers(cfg, secret),
+      body: JSON.stringify({ model, stream: false, max_tokens: 1, messages: [{ role: "user", content: `${filler} Reply with ok.` }] }),
+    });
+    const body = await new Response(r.body).text();
+    if (r.status !== 400) return undefined;
+    const m = /maximum context length is (\d{4,}) tokens/i.exec(body) ?? /is limited to (\d{4,}) tokens/i.exec(body);
+    return m ? Number(m[1]) : undefined;
+  }
+
   /** OpenRouter-style /models entries carry pricing.{prompt,completion} as USD-per-token strings and an optional `context_length`. */
   async priceList(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, PriceEntry> | undefined> {
     const r = await this.deps.fetcher(url(cfg, "/models"), { headers: this.headers(cfg, secret) });
@@ -126,10 +146,14 @@ export class OpenAICompatAdapter implements ChannelAdapter {
       body: JSON.stringify({
         model,
         stream: false,
-        max_tokens: 8,
+        // Budget must outlast the model's thinking: AIF glm-5-3-flash used up to ~60 reasoning tokens
+        // before emitting the forced tool call, so 8 made even a tool-capable model probe as "unknown".
+        max_tokens: 200,
         messages: [{ role: "user", content: "Reply with ok." }],
         tools: [{ type: "function", function: { name: "noop", description: "no-op", parameters: { type: "object", properties: {} } } }],
-        tool_choice: "none",
+        // Force a tool call: reasoning models otherwise spend the small budget on thinking and
+        // the response carries no tool_calls, so a capable model probes as "unknown".
+        tool_choice: "required",
       }),
     });
     const body = await new Response(r.body).text();

@@ -63,6 +63,8 @@ export interface ChannelAdapter {
   probeCaps(cfg?: ChannelConfig, secret?: string | undefined, model?: string): Promise<Partial<ModelCaps>>;
   /** Optional: whether the engine behind this channel can set reasoning effort (claude-cli: `--effort` in `claude --help`); undefined = unknown. */
   effortSupport?(cfg?: ChannelConfig): Promise<boolean | undefined>;
+  /** Optional: server-declared context window in tokens (openai-compatible: an oversized prompt's 400 names the limit); undefined = not declared. */
+  probeContextWindow?(cfg: ChannelConfig, secret: string | undefined, model: string): Promise<number | undefined>;
   /** Stream a chat request; yields ChatEvents until done. */
   chat(cfg: ChannelConfig, secret: string | undefined, req: ChatRequest): AsyncIterable<ChatEvent>;
   /** Optional: live per-model pricing in USD per million tokens, with the window when the provider reports one (e.g. OpenRouter /models `context_length`). Undefined when the channel reports none. */

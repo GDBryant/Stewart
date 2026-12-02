@@ -46,7 +46,7 @@ export async function handleChannelProbe(core: CoreCtx, params: unknown): Promis
     return { ok: true, caps: hit.caps, probedAt: hit.probedAt, cached: true, catalog: await catalogFor(core, ch, p.model) };
   }
   try {
-    const caps = await ch.probeCaps(p.model);
+    const caps = await withLiveWindow(core, ch, p.model, await ch.probeCaps(p.model));
     const merged = await withBenchPerf(core, ch, { model: p.model, bench: p.bench, caps, prior: hit?.caps.perf });
     const catalog = await catalogFor(core, ch, p.model);
     const probedAt = core.clock.now();
@@ -59,6 +59,24 @@ export async function handleChannelProbe(core: CoreCtx, params: unknown): Promis
 }
 
 type ProbeChannel = NonNullable<ReturnType<CoreCtx["channelService"]["get"]>>;
+
+/**
+ * OpenAI-compatible adapters declare the model's context window from one oversized prompt; fold it into the
+ * probed caps when the probe did not learn one. Never throws: an error or no declared limit leaves the caps
+ * untouched, so the window falls back to the catalog/live-list value as before.
+ */
+async function withLiveWindow(core: CoreCtx, ch: ProbeChannel, model: string, caps: Partial<ModelCaps>): Promise<Partial<ModelCaps>> {
+  // A window the user set in modelCaps wins; spend the oversized request only when nobody set one.
+  if (caps.contextTokens !== undefined || ch.cfg.modelCaps?.[model]?.contextTokens !== undefined) return caps;
+  if (!ch.adapter.probeContextWindow) return caps;
+  const secret = ch.cfg.secretRef ? core.secretValues.get(ch.cfg.secretRef) : undefined;
+  try {
+    const window = await ch.adapter.probeContextWindow(ch.cfg, secret, model);
+    return window === undefined ? caps : { ...caps, contextTokens: window };
+  } catch {
+    return caps;
+  }
+}
 
 /** Attaches perf: a fresh bench when requested (skipped for image-gen models), else the prior perf. */
 async function withBenchPerf(

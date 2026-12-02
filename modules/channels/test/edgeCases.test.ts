@@ -101,6 +101,34 @@ describe("OpenAICompatAdapter edge cases", () => {
     await expect(new OpenAICompatAdapter({ fetcher: f4 }).probeCaps(aCfg, "k", "m")).rejects.toThrow(ChannelError);
   });
 
+  describe("probeContextWindow", () => {
+    const vllm = (n: number) => `{"error":{"message":"This model's maximum context length is ${n} tokens. However, your prompt contains at least ${n + 1} input tokens."}}`;
+
+    it("returns the server-declared limit from the oversized prompt's 400", async () => {
+      const { fetcher, calls } = fakeFetcher([{ status: 400, body: vllm(262144) }]);
+      const caps = await new OpenAICompatAdapter({ fetcher }).probeContextWindow(aCfg, "k", "m");
+      expect(caps).toBe(262144);
+      const sent = JSON.parse(calls[0].body!);
+      expect(sent.max_tokens).toBe(1);
+      expect(sent.stream).toBe(false);
+      expect(sent.messages[0].content.length).toBeGreaterThan(1_000_000);
+    });
+
+    it("falls back to a 'limited to' phrasing", async () => {
+      const { fetcher } = fakeFetcher([{ status: 400, body: '{"error":{"message":"context is limited to 1000000 tokens"}}' }]);
+      expect(await new OpenAICompatAdapter({ fetcher }).probeContextWindow(aCfg, "k", "m")).toBe(1000000);
+    });
+
+    it("is undefined when the prompt was accepted (no declared limit), on 5xx, or when no limit is named", async () => {
+      const accepted = fakeFetcher([{ body: '{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":352017}}' }]);
+      expect(await new OpenAICompatAdapter({ fetcher: accepted.fetcher }).probeContextWindow(aCfg, "k", "m")).toBeUndefined();
+      const server = fakeFetcher([{ status: 500, body: "boom" }]);
+      expect(await new OpenAICompatAdapter({ fetcher: server.fetcher }).probeContextWindow(aCfg, "k", "m")).toBeUndefined();
+      const unnamed = fakeFetcher([{ status: 400, body: '{"error":{"message":"too many input tokens"}}' }]);
+      expect(await new OpenAICompatAdapter({ fetcher: unnamed.fetcher }).probeContextWindow(aCfg, "k", "m")).toBeUndefined();
+    });
+  });
+
   it("generateImage returns b64 or throws on errors and empty data", async () => {
     const ad = (f: ReturnType<typeof fakeFetcher>["fetcher"]) => new OpenAICompatAdapter({ fetcher: f });
     const { fetcher } = fakeFetcher([{ body: '{"data":[{"b64_json":"QUJD"}]}' }]);

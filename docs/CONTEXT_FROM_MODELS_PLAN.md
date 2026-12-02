@@ -58,3 +58,7 @@ Tests: `modules/models/test/profile.test.ts` (precedence incl. live-beats-catalo
 
 §5's "no edit UI" is superseded by M2/M3.
 
+## M4 — window when `/models` reports none (2026-12-02)
+
+AI Factory's `/models` returns no `context_length`, so M1/M2's live window is absent there (AIF windows in `channels.yaml` are hand-set). New fallback: `OpenAICompatAdapter.probeContextWindow` sends one oversized no-tool prompt (~352k `hi ` filler, `max_tokens: 1`); a vLLM-style 400 names the limit ("maximum context length is N tokens") and that is the declared window. An *accepted* prompt proves nothing (no limit within reach), so no window is returned and the existing live/catalog fallbacks apply. The filler is deliberately ≤352k: a rejected oversized prompt bills nothing while an accepted one is priced normally (~$0.38 at AIF), and windows above ~352k stay user-configured. `handleChannelProbe` (`withLiveWindow`) runs it only when the tool probe and the user's `modelCaps` left the window unset, and never lets it fail the probe. Measured on AIF: qwen3-8-27b declares 262144 (captured), glm-5-3-flash declares 1000000 (at ≥1.28M prompt; the 352k probe returns undefined for it by design, user config keeps it).
+
