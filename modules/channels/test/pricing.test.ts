@@ -21,4 +21,24 @@ describe("priceList", () => {
     const ollama = new ManagedChannel(new OllamaAdapter({ fetcher }), { id: "ol", type: "ollama", enabled: true, baseUrl: "http://x", maxParallel: 1 });
     expect(await ollama.priceList()).toBeUndefined();
   });
+
+  it("reads context_length alongside pricing into contextTokens", async () => {
+    const { fetcher } = fakeFetcher([{ body: [JSON.stringify({ data: [{ id: "a", pricing: { prompt: "0.000001", completion: "0.000002" }, context_length: 128000 }] })] }]);
+    const ch = new ManagedChannel(new OpenAICompatAdapter({ fetcher }), cfg);
+    expect(await ch.priceList()).toEqual({ a: { inPerMTok: 1, outPerMTok: 2, contextTokens: 128000 } });
+  });
+
+  it("keeps contextTokens even when the entry has a window but no pricing", async () => {
+    const { fetcher } = fakeFetcher([{ body: [JSON.stringify({ data: [{ id: "a", context_length: 65536 }] })] }]);
+    const ch = new ManagedChannel(new OpenAICompatAdapter({ fetcher }), cfg);
+    expect(await ch.priceList()).toEqual({ a: { inPerMTok: 0, outPerMTok: 0, contextTokens: 65536 } });
+  });
+
+  it("drops contextTokens for non-positive windows, and ignores unknown window fields", async () => {
+    const payload = JSON.stringify({ data: [{ id: "a", pricing: { prompt: "0.000001", completion: "0.000002" }, context_length: 0 }, { id: "b", pricing: { prompt: "0.000001", completion: "0.000002" }, context_length: "128k" }] });
+    const { fetcher } = fakeFetcher([{ body: payload }]);
+    const ch = new ManagedChannel(new OpenAICompatAdapter({ fetcher }), cfg);
+    // entry a: non-positive window dropped (kept on price); entry b: unparseable window ignored (kept on price).
+    expect(await ch.priceList()).toEqual({ a: { inPerMTok: 1, outPerMTok: 2 }, b: { inPerMTok: 1, outPerMTok: 2 } });
+  });
 });

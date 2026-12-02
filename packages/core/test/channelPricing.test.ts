@@ -22,7 +22,7 @@ describe("channel.probe catalog info", () => {
     return { read: async () => ({ ...layer }), write: async (f, y) => { layer[f] = y; } };
   }
 
-  function fakeAdapter(priceList?: Record<string, { inPerMTok: number; outPerMTok: number }>): ChannelAdapter {
+  function fakeAdapter(priceList?: Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }>): ChannelAdapter {
     return {
       type: "fake",
       listModels: async () => ["gpt-5-mini"],
@@ -39,6 +39,15 @@ describe("channel.probe catalog info", () => {
       ok: boolean; catalog?: { inPerMTok: number; source: string };
     };
     expect(r.catalog).toEqual({ inPerMTok: 9, outPerMTok: 9, source: "live" });
+  });
+
+  it("carries the live contextTokens into the surfaced catalog info", async () => {
+    const core = catalogCore(fakeAdapter({ "gpt-5-mini": { inPerMTok: 9, outPerMTok: 9, contextTokens: 128000 } }));
+    await core.attachProject("p", fakeHost().host);
+    const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as {
+      ok: boolean; catalog?: { contextTokens?: number; source: string };
+    };
+    expect(r.catalog).toEqual({ inPerMTok: 9, outPerMTok: 9, contextTokens: 128000, source: "live" });
   });
 
   it("falls back to the catalog and reports it absent for unknown models", async () => {

@@ -91,17 +91,23 @@ export class OpenAICompatAdapter implements ChannelAdapter {
     return [...new Set([...names, ...(cfg.extraModels ?? [])])];
   }
 
-  /** OpenRouter-style /models entries carry pricing.{prompt,completion} as USD-per-token strings. */
-  async priceList(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, { inPerMTok: number; outPerMTok: number }> | undefined> {
+  /** OpenRouter-style /models entries carry pricing.{prompt,completion} as USD-per-token strings and an optional `context_length`. */
+  async priceList(cfg: ChannelConfig, secret: string | undefined): Promise<Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }> | undefined> {
     const r = await this.deps.fetcher(url(cfg, "/models"), { headers: this.headers(cfg, secret) });
     if (r.status !== 200) throw new ChannelError(`GET /models → ${r.status}`, r.status);
     const j = JSON.parse(await new Response(r.body).text());
-    const out: Record<string, { inPerMTok: number; outPerMTok: number }> = {};
-    for (const m of (j.data ?? []) as { id?: string; pricing?: { prompt?: string; completion?: string } }[]) {
+    const out: Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }> = {};
+    for (const m of (j.data ?? []) as { id?: string; pricing?: { prompt?: string; completion?: string }; context_length?: number }[]) {
       const pin = Number(m.pricing?.prompt);
       const pout = Number(m.pricing?.completion);
-      if (m.id && Number.isFinite(pin) && Number.isFinite(pout) && (pin > 0 || pout > 0)) {
-        out[m.id] = { inPerMTok: pin * 1e6, outPerMTok: pout * 1e6 };
+      const ctx = Number(m.context_length);
+      const hasPrice = m.id && Number.isFinite(pin) && Number.isFinite(pout) && (pin > 0 || pout > 0);
+      const hasCtx = Number.isFinite(ctx) && ctx > 0;
+      if (hasPrice) {
+        out[m.id] = { inPerMTok: pin * 1e6, outPerMTok: pout * 1e6, ...(hasCtx ? { contextTokens: ctx } : {}) };
+      } else if (hasCtx) {
+        // Entry has a usable context window but no pricing: keep the context so callers can still learn the window.
+        out[m.id] = { inPerMTok: 0, outPerMTok: 0, contextTokens: ctx };
       }
     }
     return Object.keys(out).length ? out : undefined;
