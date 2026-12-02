@@ -127,10 +127,10 @@ function streamDelta(a: Attempt, j: Obj): EngineEvent | null {
   const field = str(delta?.type) === "text_delta" ? "text" : str(delta?.type) === "thinking_delta" ? "thinking" : undefined;
   const text = field ? str(delta?.[field]) : undefined;
   if (!text) return null;
-  if (policyOn(a.turn)) {
-    if (mid) a.deltaIds.add(mid);
-    return null;
-  }
+  // Under the passwords policy, withhold the raw deltas (a secret must not flash on screen
+  // unredacted); the full assistant message carries the redacted text, so do NOT mark its id as
+  // seen here — that would dedupe the redacted message away and drop the reply from the chat.
+  if (policyOn(a.turn)) return null;
   if (mid) a.deltaIds.add(mid);
   return { kind: field === "text" ? "text" : "reasoning", text };
 }

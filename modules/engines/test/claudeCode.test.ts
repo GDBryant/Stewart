@@ -421,6 +421,36 @@ describe("claude-code engine", () => {
     expect(evs.filter((e) => e.kind === "reasoning")).toHaveLength(1);
   });
 
+  it("with the passwords policy on, withholds raw deltas but still emits the (redacted) assistant reply", async () => {
+    const lines = [
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "I fixed the log. " }, message: { id: "mP" } }, api_message_id: "mP" },
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "password=hunter2" }, message: { id: "mP" } }, api_message_id: "mP" },
+      { type: "assistant", message: { id: "mP", role: "assistant", content: [{ type: "text", text: "I fixed the log. password=hunter2" }] } },
+      { type: "result", subtype: "success", is_error: false, session_id: "s", total_cost_usd: 0, usage: {} },
+    ];
+    const { spawn } = fakeSpawn([{ lines }]);
+    const turn = makeTurn();
+    turn.channel.setRules(["passwords"]);
+    const evs = await run(turn, spawn);
+    const t = texts(evs);
+    expect(t.length).toBeGreaterThan(0); // the reply must not be dropped from the chat
+    expect(t).not.toContain("hunter2"); // and the raw secret is redacted
+    expect(JSON.stringify(evs)).not.toContain("hunter2");
+    expect(turn.transcript.at(-1)?.content).not.toContain("hunter2");
+  });
+
+  it("with the passwords policy off, streams the reply live and dedupes the assistant message", async () => {
+    const lines = [
+      { type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: "I fixed the log." }, message: { id: "mP" } }, api_message_id: "mP" },
+      { type: "assistant", message: { id: "mP", role: "assistant", content: [{ type: "text", text: "I fixed the log." }] } },
+      { type: "result", subtype: "success", is_error: false, session_id: "s", total_cost_usd: 0, usage: {} },
+    ];
+    const { spawn } = fakeSpawn([{ lines }]);
+    const evs = await run(makeTurn(), spawn);
+    expect(texts(evs)).toBe("I fixed the log.");
+    expect(evs.filter((e) => e.kind === "text")).toHaveLength(1); // delta streamed once, assistant deduped
+  });
+
   it("answers a Bash permission with a command preview", async () => {
     const seen: unknown[] = [];
     const approve: ApproveFn = async (_c, p) => {
