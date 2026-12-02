@@ -1,4 +1,4 @@
-import type { ModelCaps } from "@stewart/models";
+import { userCaps, type ModelCaps } from "@stewart/models";
 import { BENCH_VERSION, benchModel } from "@stewart/setup";
 import { errorMessage } from "@stewart/kernel";
 import type { CoreCtx } from "./types.js";
@@ -67,7 +67,7 @@ type ProbeChannel = NonNullable<ReturnType<CoreCtx["channelService"]["get"]>>;
  */
 async function withLiveWindow(core: CoreCtx, ch: ProbeChannel, model: string, caps: Partial<ModelCaps>): Promise<Partial<ModelCaps>> {
   // A window the user set in modelCaps wins; spend the oversized request only when nobody set one.
-  if (caps.contextTokens !== undefined || ch.cfg.modelCaps?.[model]?.contextTokens !== undefined) return caps;
+  if (caps.contextTokens !== undefined || userCaps(ch.cfg, model).contextTokens !== undefined) return caps;
   if (!ch.adapter.probeContextWindow) return caps;
   const secret = ch.cfg.secretRef ? core.secretValues.get(ch.cfg.secretRef) : undefined;
   try {
