@@ -268,7 +268,7 @@ export class Store {
     const last = items[items.length - 1];
     if (isOpenSegment(last, runId)) return { it: last, index: items.length - 1 };
     const it: ChatItem = { id: nextSegmentId(items, runId), runId, role: "assistant", text: "", streaming: true, activity: [] };
-    this.state.items = [...items, it];
+    this.patch({ items: [...items, it] });
     return { it, index: items.length };
   }
 

@@ -52,6 +52,8 @@ describe("protocol", () => {
   });
 
   it("declares all RPC methods", () => {
+    for (const m of ["roles.assignAgent", "config.reload", "skills.save", "history.delete"] as const) expect(METHODS).toContain(m);
+    expect(new Set(METHODS).size).toBe(METHODS.length);
     expect(METHODS).toContain("chat.send");
     expect(METHODS).toContain("chat.steer");
     expect(METHODS).toContain("permissions.bypass");

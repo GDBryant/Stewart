@@ -183,6 +183,15 @@ export interface CoreRequests {
   "setup.review": { params: { projectId: string }; result: unknown };
   "setup.approve": { params: { projectId: string; token: string }; result: { ok: boolean; error?: string } };
   "setup.undo": { params: { projectId: string }; result: { ok: boolean; error?: string } };
+  "history.list": { params: { projectId: string }; result: unknown };
+  "history.load": { params: { projectId: string; sessionId: string }; result: unknown };
+  "history.delete": { params: { projectId: string; sessionId: string }; result: unknown };
+  "config.reload": { params: { projectId: string; fromWatcher?: boolean }; result: unknown };
+  "skills.save": { params: { projectId: string; id: string; body: string; description?: string }; result: unknown };
+  "skills.reset": { params: { projectId: string; id?: string }; result: unknown };
+  "roles.reset": { params: { projectId: string; id?: string }; result: unknown };
+  "roles.addDefaults": { params: { projectId: string }; result: unknown };
+  "roles.assignAgent": { params: { projectId: string; roleId?: string; agentId?: string }; result: unknown };
 }
 
 /** Core -> host notifications. */
@@ -190,52 +199,55 @@ export interface CoreNotifications {
   event: RunEvent;
 }
 
-export const METHODS = [
-  "hello",
-  "chat.send",
-  "chat.steer",
-  "chat.cancel",
-  "chat.resume",
-  "chat.revert",
-  "file.diff",
-  "chat.answer",
-  "chat.approve",
-  "permissions.bypass",
-  "history.list",
-  "history.load",
-  "history.delete",
-  "slash.list",
-  "config.get",
-  "config.set",
-  "config.reload",
-  "skills.save",
-  "skills.reset",
-  "roles.reset",
-  "roles.addDefaults",
-  "roles.assignAgent",
-  "channel.test",
-  "channel.probe",
-  "setup.recommend",
-  "setup.qualify",
-  "setup.probe.start",
-  "setup.probe.status",
-  "setup.probe.cancel",
-  "setup.probe.retry",
-  "secret.set",
-  "secret.delete",
-  "setup.session.start",
-  "setup.session.get",
-  "setup.session.update",
-  "setup.session.advance",
-  "setup.session.back",
-  "setup.session.cancel",
-  "setup.session.addChannel",
-  "setup.session.removeChannel",
-  "setup.review",
-  "setup.approve",
-  "setup.undo",
-] as const;
-export type Method = (typeof METHODS)[number];
+/** Runtime registry: the compiler forces exactly the keys of CoreRequests (a missing or extra method fails to typecheck). */
+const METHOD_REGISTRY: { [K in keyof CoreRequests]: true } = {
+  hello: true,
+  "chat.send": true,
+  "chat.steer": true,
+  "chat.cancel": true,
+  "chat.resume": true,
+  "chat.revert": true,
+  "file.diff": true,
+  "chat.answer": true,
+  "chat.approve": true,
+  "permissions.bypass": true,
+  "slash.list": true,
+  "config.get": true,
+  "config.set": true,
+  "channel.test": true,
+  "channel.probe": true,
+  "setup.recommend": true,
+  "setup.qualify": true,
+  "setup.probe.start": true,
+  "setup.probe.status": true,
+  "setup.probe.cancel": true,
+  "setup.probe.retry": true,
+  "secret.set": true,
+  "secret.delete": true,
+  "setup.session.start": true,
+  "setup.session.get": true,
+  "setup.session.update": true,
+  "setup.session.advance": true,
+  "setup.session.back": true,
+  "setup.session.cancel": true,
+  "setup.session.addChannel": true,
+  "setup.session.removeChannel": true,
+  "setup.review": true,
+  "setup.approve": true,
+  "setup.undo": true,
+  "history.list": true,
+  "history.load": true,
+  "history.delete": true,
+  "config.reload": true,
+  "skills.save": true,
+  "skills.reset": true,
+  "roles.reset": true,
+  "roles.addDefaults": true,
+  "roles.assignAgent": true,
+};
+
+export const METHODS = Object.keys(METHOD_REGISTRY) as (keyof CoreRequests)[];
+export type Method = keyof CoreRequests;
 
 // ---- JSON-RPC framing --------------------------------------------------------
 

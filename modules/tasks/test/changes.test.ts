@@ -17,6 +17,15 @@ const text = async (host: { files: { readBinary(p: string): Promise<{ base64: st
   Buffer.from((await host.files.readBinary(p)).base64, "base64").toString("utf8");
 
 describe("manifest tracker", () => {
+  it("gives a clear error for a corrupt or wrongly shaped baseline manifest", async () => {
+    const { tracker, files } = manifestTracker({ "a.ts": "x" });
+    const b = await tracker.begin("t");
+    const key = Object.keys(files).find((k) => k.endsWith(`${b.id}.json`))!;
+    files[key] = "{not json";
+    await expect(tracker.diff(b)).rejects.toThrow(/not valid JSON/);
+    files[key] = "[]";
+    await expect(tracker.restore(b)).rejects.toThrow(/missing files map/);
+  });
   it("sees added, modified and deleted files", async () => {
     const { tracker, files } = manifestTracker({ "a.ts": "old", "b.ts": "keep" });
     const b = await tracker.begin("t");
@@ -131,7 +140,7 @@ describe("manifest tracker", () => {
     const { tracker, files } = manifestTracker({ "a.ts": "x" });
     await expect(tracker.diff({ kind: "manifest", id: "base-9" })).rejects.toThrow();
     files["/tmp/st/checkpoints/s1/base-bad.json"] = "{not json";
-    await expect(tracker.diff({ kind: "manifest", id: "base-bad" })).rejects.toThrow(SyntaxError);
+    await expect(tracker.diff({ kind: "manifest", id: "base-bad" })).rejects.toThrow(/not valid JSON/);
     const b = await tracker.begin("t");
     files["a.ts"] = "y";
     expect(await tracker.diff(b)).toEqual(["a.ts"]);

@@ -91,6 +91,20 @@ async function killTree(proc: Pick<ChildProcess, "pid" | "kill">, done: Promise<
   signalGroup(proc, pid, "SIGKILL");
 }
 
+/**
+ * After a timeout kill: wait (bounded) for the exit and for the stdout reader to end, so no child
+ * handle or pending read is left dangling. Never throws or blocks longer than `ms`.
+ */
+export async function reapAfterKill(proc: Pick<SpawnedProc, "done" | "kill">, reading: Promise<unknown>, ms = 2000): Promise<void> {
+  await proc.kill().catch(() => {});
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = new Promise<void>((r) => {
+    timer = setTimeout(r, ms);
+  });
+  await Promise.race([Promise.allSettled([proc.done, reading]), bound]);
+  clearTimeout(timer);
+}
+
 /** Default spawner: node child_process, detached group so kill() takes the tree. */
 export const nodeSpawn: SpawnFn = (argv, opts) => {
   const devnull = opts.stdin === "devnull";

@@ -60,7 +60,7 @@ export class Core implements CoreCtx {
     this.ids = deps.ids ?? counterIds();
     this.chDeps = { fetcher: deps.fetcher ?? nodeFetch, debug: this.debug };
     this.channelService = new ChannelService({ registry: this.channels, adapterDeps: this.chDeps });
-    this.probeLoop = createProbeLoop({ clock: this.clock });
+    this.probeLoop = createProbeLoop();
     this.bus = new EventBus(deps.emitEvent);
     this.bus.subscribe((ev) => {
       if (this.debug.level !== "full") return;

@@ -98,11 +98,9 @@ export function checkReadOnlyCommand(command: string, roleId: string): void {
   for (const seg of rest.split(/[|;&\n]+/)) checkReadOnlySegment(seg, command, fail);
 }
 
-const WRITE_TOOLS = new Set(["WriteFile", "EditFile", "ApplyPatch", "GenerateImage"]);
-
 /** True when the role's tool list has entries but no write tools. */
 export function roleIsReadOnly(role: RoleDef): boolean {
-  return role.tools.length > 0 && !role.tools.some((t) => WRITE_TOOLS.has(t));
+  return role.tools.length > 0 && !role.tools.some((t) => PATH_TOOLS.has(t));
 }
 
 

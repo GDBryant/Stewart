@@ -1,4 +1,7 @@
-import { classify, type SpawnFn } from "./nodeSpawn.js";
+import { classify, reapAfterKill, type SpawnFn } from "./nodeSpawn.js";
+
+/** Post-kill reap bound: the probe's own timeout, capped at 2 s. */
+const reapMs = (helpTimeoutMs?: number): number => Math.min(helpTimeoutMs ?? 2000, 2000);
 
 export interface ProbeDeps {
   spawn: SpawnFn;
@@ -50,7 +53,7 @@ export async function probeHelpEffort(deps: ProbeDeps, cli: string): Promise<boo
     const timedOut = await Promise.race([proc.done.then(() => false), reading.then(() => false), timeout]);
     clearTimeout(timer);
     if (timedOut) {
-      await proc.kill();
+      await reapAfterKill(proc, reading, reapMs(deps.helpTimeoutMs));
       return undefined;
     }
     const res = await proc.done;

@@ -24,6 +24,20 @@ describe("EventBus", () => {
     bus.flush();
   });
 
+  it("reports a throwing or rejecting subscriber through onError instead of swallowing it", async () => {
+    const errs: string[] = [];
+    const bus = new EventBus(() => {}, 5, (e, ev) => errs.push(`${ev.kind}:${(e as Error).message}`));
+    bus.subscribe(() => {
+      throw new Error("boom");
+    });
+    bus.subscribe(async () => {
+      throw new Error("late");
+    });
+    bus.emit({ kind: "run.finished", runId: "r", status: "done" } as RunEvent);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(errs.sort()).toEqual(["run.finished:boom", "run.finished:late"]);
+  });
+
   it("keeps deltas for different runs separate and notifies subscribers", async () => {
     const out: RunEvent[] = [];
     const bus = new EventBus((ev) => out.push(ev), 5);

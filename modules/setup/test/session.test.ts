@@ -42,6 +42,14 @@ const stages = async (s: SetupSession, d: ReturnType<typeof depsFor>) => {
 };
 
 describe("SetupSession", () => {
+  it("starts fresh when the saved draft is not an object", async () => {
+    for (const bad of ["null", "42", "[]", '"x"']) {
+      const d = depsFor();
+      d.files["state/setup-draft.json"] = bad;
+      expect((await SetupSession.open(d.deps)).phase).toBe("channels");
+    }
+  });
+
   it("walks the five phases with gates and persists the draft", async () => {
     const d = depsFor();
     const s = await SetupSession.open(d.deps);

@@ -14,7 +14,12 @@ export class EventBus {
   private pending = new Map<string, { text: string; seq: number; roleId?: string }>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private subscribers = new Set<EventSubscriber>();
-  constructor(private sink: EventSink, private frameMs = 30) {}
+  constructor(
+    private sink: EventSink,
+    private frameMs = 30,
+    /** Called when a subscriber throws/rejects; defaults to a stderr warning (stdout carries JSON-RPC). */
+    private onError: (e: unknown, ev: RunEvent) => void = (e, ev) => console.warn(`event subscriber failed on ${ev.kind}:`, e),
+  ) {}
 
   subscribe(fn: EventSubscriber): () => void {
     this.subscribers.add(fn);
@@ -28,7 +33,7 @@ export class EventBus {
     for (const sub of this.subscribers) {
       Promise.resolve()
         .then(() => sub(ev))
-        .catch(() => {});
+        .catch((e) => this.onError(e, ev));
     }
   }
 

@@ -45,8 +45,9 @@ export class SetupSession {
     const path = `${deps.stateDir}/setup-draft.json`;
     try {
       const { content } = await deps.files.read(path);
-      const d = JSON.parse(content) as SetupDraft;
-      if (d.version === DRAFT_VERSION && typeof d.phase === "string" && now - d.createdAt < DRAFT_TTL_MS) {
+      const parsed: unknown = JSON.parse(content);
+      const d = parsed as SetupDraft;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && d.version === DRAFT_VERSION && typeof d.phase === "string" && now - d.createdAt < DRAFT_TTL_MS) {
         return new SetupSession(deps, { ...d, addedChannels: d.addedChannels ?? [] });
       }
     } catch {

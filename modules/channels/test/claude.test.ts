@@ -95,6 +95,33 @@ describe("ClaudeCliAdapter", () => {
     expect((await new ClaudeCliAdapter(deps(hanging.spawn, { authTimeoutMs: 20 })).loginStatus(cfg)).detail).toBe("auth status timed out");
   });
 
+  it("a timed-out auth probe kills the child and waits (bounded) for its exit and reader", async () => {
+    let killed = 0;
+    let doneAwaited = false;
+    let readerEnded = false;
+    let finish!: (r: { code: number }) => void;
+    const done = new Promise<{ code: number }>((r) => (finish = r));
+    const spawn = (() => ({
+      stdin: () => {},
+      stdout: (async function* () {
+        await done;
+        readerEnded = true;
+        yield "";
+      })(),
+      stderrText: async () => "",
+      done: { then: (f: never, g: never) => ((doneAwaited = true), done.then(f, g)) } as unknown as Promise<{ code: number }>,
+      kill: async () => {
+        killed++;
+        finish({ code: 137 });
+      },
+    })) as unknown as SpawnFn;
+    const r = await new ClaudeCliAdapter(deps(spawn, { authTimeoutMs: 20 })).loginStatus(cfg);
+    expect(r.detail).toBe("auth status timed out");
+    expect(killed).toBe(1);
+    expect(doneAwaited).toBe(true);
+    expect(readerEnded).toBe(true);
+  });
+
   it("loginStatus spawns with devnull stdin and retries a start failure once", async () => {
     const seq = fakeSpawn(['{"loggedIn":true}']);
     const inner = seq.spawn;

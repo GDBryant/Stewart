@@ -3,7 +3,7 @@ import type { ChannelAdapter, ChannelConfig, ChatEvent } from "../types.js";
 import { ChannelError } from "../types.js";
 import type { DebugSink } from "@stewart/diagnostics";
 import { normalizeModel } from "@stewart/catalog";
-import { nodeSpawn, makeTempDir, rmDir, type SpawnFn, type SpawnedProc } from "./nodeSpawn.js";
+import { nodeSpawn, makeTempDir, reapAfterKill, rmDir, type SpawnFn, type SpawnedProc } from "./nodeSpawn.js";
 import { exitCause, isStartFailure } from "@stewart/kernel";
 import { probeHelpEffort } from "./claudeProbe.js";
 
@@ -73,7 +73,7 @@ export class ClaudeCliAdapter implements ChannelAdapter {
     })();
     const timedOut = await Promise.race([proc.done.then(() => false), reading.then(() => false), new Promise<boolean>((r) => setTimeout(() => r(true), this.authTimeoutMs))]);
     if (timedOut) {
-      await proc.kill();
+      await reapAfterKill(proc, reading, Math.min(this.authTimeoutMs, 2000));
       return { detail: "auth status timed out" };
     }
     const res = await proc.done;

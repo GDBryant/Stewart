@@ -54,8 +54,21 @@ export async function manBegin(c: Ctx): Promise<Baseline> {
   return { id, kind: "manifest" };
 }
 
+/** Read and validate a baseline manifest; a missing, corrupt or wrongly-shaped file is a clear error, not a crash. */
+async function readManifest(c: Ctx, id: string): Promise<{ files: Record<string, string> }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse((await c.host.files.read(manifestPath(c, id))).content);
+  } catch (e) {
+    throw new Error(`change manifest ${id} is unreadable or not valid JSON: ${e instanceof Error ? e.message : e}`);
+  }
+  const files = (parsed as { files?: unknown } | null)?.files;
+  if (!files || typeof files !== "object" || Array.isArray(files)) throw new Error(`change manifest ${id} is invalid: missing files map`);
+  return { files: files as Record<string, string> };
+}
+
 export async function manDiff(c: Ctx, id: string): Promise<string[] | undefined> {
-  const manifest = JSON.parse((await c.host.files.read(manifestPath(c, id))).content) as { files: Record<string, string> };
+  const manifest = await readManifest(c, id);
   const now = await scan(c);
   if ("kind" in now) return undefined;
   const out = new Set<string>();
@@ -65,7 +78,7 @@ export async function manDiff(c: Ctx, id: string): Promise<string[] | undefined>
 }
 
 export async function manRestore(c: Ctx, id: string): Promise<{ restored: string[]; deleted: string[] }> {
-  const manifest = JSON.parse((await c.host.files.read(manifestPath(c, id))).content) as { files: Record<string, string> };
+  const manifest = await readManifest(c, id);
   const now = await scan(c);
   if ("kind" in now) throw new Error(`change tracking unavailable: ${now.reason}`);
   const current = now;

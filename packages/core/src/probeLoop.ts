@@ -1,7 +1,7 @@
 import type { ManagedChannel } from "@stewart/channels";
 import type { AgentDef } from "@stewart/config";
 import type { EngineEvent } from "@stewart/engines";
-import { errorMessage, type Clock } from "@stewart/kernel";
+import { errorMessage } from "@stewart/kernel";
 import { nativeLoop } from "@stewart/engines";
 import type { ProbeLoop, ProbeRequest, ProbeResult } from "@stewart/models";
 import { ToolRegistry, type Tool } from "@stewart/tools";
@@ -61,7 +61,6 @@ async function probeTurn(channel: ManagedChannel, req: ProbeRequest): Promise<Pr
   }
 }
 
-export function createProbeLoop(deps: { clock: Clock }): ProbeLoop<ManagedChannel> {
-  void deps;
+export function createProbeLoop(): ProbeLoop<ManagedChannel> {
   return (channel, req) => probeTurn(channel, req);
 }

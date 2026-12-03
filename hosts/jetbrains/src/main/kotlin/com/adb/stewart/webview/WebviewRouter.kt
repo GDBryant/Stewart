@@ -46,108 +46,82 @@ class WebviewRouter(
         }
         if (!linkReady() && type in BOOTSTRAP_TYPES) return
         try {
-            if (type == "chat.cancel" || type == "chat.approve" || type == "chat.answer") {
-                request(type, withProject(m)).exceptionally { e ->
-                    send(errorMsg(e.cause?.message ?: e.message ?: "error"))
-                    null
-                }
-                return
-            }
-            if (type == "chat.steer") {
-                request(type, withProject(m)).thenAccept { r ->
-                    send(JsonObject(((r as? JsonObject) ?: JsonObject(emptyMap())) + ("type" to JsonPrimitive("chat.steer.result"))))
-                }.exceptionally { e ->
-                    send(errorResult(type, e.cause?.message ?: e.message ?: "error"))
-                    null
-                }
-                return
-            }
-            synchronized(routeLock) {
-            when (type) {
-                "ready" -> {
-                    // While the link is down 'ready' is dropped above; the host
-                    // pushes 'sidecar.ready' once up and the webview re-bootstraps.
-                    try {
-                        request("hello", buildJsonObject {
-                            put("protocol", JsonPrimitive(1))
-                            put("capabilities", Json.parseToJsonElement("""["stream_events","approvals","diff_preview","diagnostics","images"]"""))
-                        }).get()
-                        send(JsonObject(mapOf("type" to JsonPrimitive("ready"))))
-                    } catch (e: Throwable) {
-                        send(errorMsg(e.cause?.message ?: e.message ?: "sidecar not ready"))
-                    }
-                    return
-                }
-                "config.get" -> {
-                    val r = request("config.get", withProject()).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("config"))))
-                }
-                "config.set" -> {
-                    request("config.set", withProject(m)).get()
-                    val r = request("config.get", withProject()).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("config"))))
-                }
-                "setup.recommend" -> {
-                    val r = request("setup.recommend", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("setup.recommend.result"))))
-                }
-                "setup.session.start", "setup.session.get", "setup.session.update", "setup.session.advance", "setup.session.back", "setup.session.cancel", "setup.session.addChannel", "setup.session.removeChannel", "setup.review", "setup.approve", "setup.undo", "models.refresh" -> {
-                    val r = request(type, withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("$type.result"))))
-                }
-                "setup.probe.start", "setup.probe.status", "setup.probe.cancel", "setup.probe.retry" -> {
-                    val r = request(type, withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("setup.probe.result"))))
-                }
-                "channel.test" -> {
-                    val r = request("channel.test", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("channel.test.result")) + ("channelId" to (m["channelId"] ?: JsonPrimitive("")))))
-                }
-                "channel.probe" -> {
-                    val r = request("channel.probe", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("channel.probe.result")) + ("channelId" to (m["channelId"] ?: JsonPrimitive(""))) + ("model" to (m["model"] ?: JsonPrimitive("")))))
-                }
-                "permissions.bypass" -> {
-                    val r = request("permissions.bypass", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("permissions.bypass.result"))))
-                }
-                "chat.send" -> {
-                    val r = request("chat.send", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("chat.send.result")) + ("ok" to JsonPrimitive(true))))
-                }
-                "chat.resume" -> {
-                    val r = request("chat.resume", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("chat.resume.result"))))
-                }
-                "chat.revert" -> {
-                    val r = request("chat.revert", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("chat.revert.result"))))
-                }
-                "history.list" -> {
-                    val r = request("history.list", withProject()).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("history.sessions"))))
-                }
-                "slash.list" -> {
-                    val r = request("slash.list", withProject()).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("slash.commands"))))
-                }
-                "history.load" -> {
-                    val r = request("history.load", withProject(m)).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("history.messages")) + ("sessionId" to (m["sessionId"] ?: JsonPrimitive("")))))
-                }
-                "history.delete" -> {
-                    request("history.delete", withProject(m)).get()
-                    val r = request("history.list", withProject()).get()?.jsonObject ?: JsonObject(emptyMap())
-                    send(JsonObject(r + ("type" to JsonPrimitive("history.sessions"))))
-                }
-                "skills.open" -> openSkill(m["id"]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing skill id"))
-                else -> {
-                    request(type, withProject(m)).get()
-                }
-            }
-            }
+            if (routeAsync(type, m)) return
+            synchronized(routeLock) { routeSync(type, m) }
         } catch (e: Throwable) {
             send(errorResult(type, e.cause?.message ?: e.message ?: "error"))
+        }
+    }
+
+    private fun failure(e: Throwable): String = e.cause?.message ?: e.message ?: "error"
+
+    /** Fire-and-forget control messages that must not wait on the route lock. True when handled. */
+    private fun routeAsync(type: String, m: JsonObject): Boolean {
+        when (type) {
+            "chat.cancel", "chat.approve", "chat.answer" ->
+                request(type, withProject(m)).exceptionally { e -> send(errorMsg(failure(e))); null }
+            "chat.steer" ->
+                request(type, withProject(m)).thenAccept { r ->
+                    send(JsonObject(((r as? JsonObject) ?: JsonObject(emptyMap())) + ("type" to JsonPrimitive("chat.steer.result"))))
+                }.exceptionally { e -> send(errorResult(type, failure(e))); null }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun call(method: String, params: JsonObject): JsonObject =
+        request(method, params).get()?.jsonObject ?: JsonObject(emptyMap())
+
+    /** Call `method` and send its result tagged `replyType` plus optional extra fields. */
+    private fun reply(method: String, params: JsonObject, replyType: String, extra: Map<String, JsonElement> = emptyMap()) {
+        send(JsonObject(call(method, params) + ("type" to JsonPrimitive(replyType)) + extra))
+    }
+
+    private fun echo(m: JsonObject, vararg keys: String): Map<String, JsonElement> =
+        keys.associateWith { m[it] ?: JsonPrimitive("") }
+
+    private fun routeSync(type: String, m: JsonObject) {
+        when (type) {
+            "ready" -> handleReady()
+            "config.get" -> handleConfigGet()
+            "config.set" -> {
+                request("config.set", withProject(m)).get()
+                handleConfigGet()
+            }
+            "setup.recommend" -> reply(type, withProject(m), "setup.recommend.result")
+            "setup.session.start", "setup.session.get", "setup.session.update", "setup.session.advance", "setup.session.back",
+            "setup.session.cancel", "setup.session.addChannel", "setup.session.removeChannel", "setup.review", "setup.approve",
+            "setup.undo", "models.refresh" -> reply(type, withProject(m), "$type.result")
+            "setup.probe.start", "setup.probe.status", "setup.probe.cancel", "setup.probe.retry" ->
+                reply(type, withProject(m), "setup.probe.result")
+            "channel.test" -> reply(type, withProject(m), "channel.test.result", echo(m, "channelId"))
+            "channel.probe" -> reply(type, withProject(m), "channel.probe.result", echo(m, "channelId", "model"))
+            "permissions.bypass", "chat.resume", "chat.revert" -> reply(type, withProject(m), "$type.result")
+            "chat.send" -> reply(type, withProject(m), "chat.send.result", mapOf("ok" to JsonPrimitive(true)))
+            "history.list" -> reply(type, withProject(), "history.sessions")
+            "slash.list" -> reply(type, withProject(), "slash.commands")
+            "history.load" -> reply(type, withProject(m), "history.messages", echo(m, "sessionId"))
+            "history.delete" -> {
+                request(type, withProject(m)).get()
+                reply("history.list", withProject(), "history.sessions")
+            }
+            "skills.open" -> openSkill(m["id"]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing skill id"))
+            else -> request(type, withProject(m)).get()
+        }
+    }
+
+    private fun handleConfigGet() = reply("config.get", withProject(), "config")
+
+    /** While the link is down 'ready' is dropped; the host pushes 'sidecar.ready' once up and the webview re-bootstraps. */
+    private fun handleReady() {
+        try {
+            request("hello", buildJsonObject {
+                put("protocol", JsonPrimitive(1))
+                put("capabilities", Json.parseToJsonElement("""["stream_events","approvals","diff_preview","diagnostics","images"]"""))
+            }).get()
+            send(JsonObject(mapOf("type" to JsonPrimitive("ready"))))
+        } catch (e: Throwable) {
+            send(errorMsg(e.cause?.message ?: e.message ?: "sidecar not ready"))
         }
     }
 

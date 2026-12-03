@@ -7,7 +7,7 @@ const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==";
 
 function mkStore(files: Record<string, string> = {}, retentionDays = 30) {
   const h = fakeHost(files);
-  return { store: new ChatHistoryStore(h.host, "/st/history", retentionDays), files };
+  return { store: new ChatHistoryStore(h.host, "/st/history", retentionDays), files, host: h.host };
 }
 
 describe("ChatHistoryStore", () => {
@@ -93,6 +93,28 @@ describe("ChatHistoryStore", () => {
     expect(list.map((s) => s.sessionId)).toEqual(["ok"]);
     expect(files["/st/history/bad.json"]).toBeUndefined();
     expect(files["/st/history/bad.json.corrupt"]).toBe("xxx");
+  });
+
+  it("keeps the original when the .corrupt backup write fails and logs it", async () => {
+    const { store, files, host } = mkStore({ "/st/history/bad.json": "{not json" });
+    const logs: string[] = [];
+    const origWrite = host.files.writeAtomic.bind(host.files);
+    host.files.writeAtomic = (path, content) => (path.endsWith(".corrupt") ? Promise.reject(new Error("disk full")) : origWrite(path, content));
+    host.log = (line) => logs.push(line);
+    expect(await store.load("bad")).toBeNull();
+    expect(files["/st/history/bad.json"]).toBe("{not json");
+    expect(files["/st/history/bad.json.corrupt"]).toBeUndefined();
+    expect(logs.some((l) => l.includes("keeping file"))).toBe(true);
+  });
+
+  it("keeps the original when it cannot be read for the backup", async () => {
+    const { store, files, host } = mkStore({ "/st/history/bad.json": "{not json" });
+    const logs: string[] = [];
+    host.files.read = () => Promise.reject(new Error("io error"));
+    host.log = (line) => logs.push(line);
+    expect(await store.load("bad")).toBeNull();
+    expect(files["/st/history/bad.json"]).toBe("{not json");
+    expect(logs.some((l) => l.includes("keeping file"))).toBe(true);
   });
 
   it("skips image entries with unsafe filenames and keeps missing files as absent", async () => {

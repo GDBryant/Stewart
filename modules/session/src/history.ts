@@ -48,6 +48,10 @@ function b64ToBytes(b64: string): Uint8Array {
   return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 }
 
+function err(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 function bytesToB64(bytes: Uint8Array): string {
   let s = "";
   for (const b of bytes) s += String.fromCharCode(b);
@@ -61,7 +65,7 @@ function bytesToB64(bytes: Uint8Array): string {
  */
 export class ChatHistoryStore {
   constructor(
-    private host: Pick<HostPort, "files">,
+    private host: Pick<HostPort, "files" | "log">,
     private dir: string,
     private retentionDays = 30,
     /** Extra per-session cleanup (tracker, engine/plan/turn files); runs on delete() and prune(). */
@@ -164,14 +168,23 @@ export class ChatHistoryStore {
     return out;
   }
 
+  /** Move a corrupt session to `.corrupt`. The original is deleted only after the backup write succeeds;
+   * a failed read or write keeps the file (data-loss guard) and logs the reason. */
   private async quarantine(path: string): Promise<void> {
+    let content: string | undefined;
     try {
-      const { content } = await this.host.files.read(path);
-      await this.host.files.writeAtomic(`${path}.corrupt`, content);
-    } catch {
-      /* unreadable: still remove it */
+      content = (await this.host.files.read(path)).content;
+    } catch (e) {
+      this.host.log(`quarantine: cannot back up ${path}, keeping file: ${err(e)}`);
+      return;
     }
-    await this.host.files.delete(path);
+    try {
+      await this.host.files.writeAtomic(`${path}.corrupt`, content);
+    } catch (e) {
+      this.host.log(`quarantine: backup write to ${path}.corrupt failed, keeping file: ${err(e)}`);
+      return;
+    }
+    await this.host.files.delete(path).catch((e) => this.host.log(`quarantine: cannot delete ${path}: ${err(e)}`));
   }
 
   async list(): Promise<SessionSummary[]> {

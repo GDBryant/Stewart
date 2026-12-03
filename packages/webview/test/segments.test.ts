@@ -12,6 +12,22 @@ const ev = (kind: string, extra: Record<string, unknown> = {}) => ({ type: "even
 const text = (b: MockBridge, t: string) => b.inbound(ev("text_delta", { seq: 0, text: t }));
 const tool = (b: MockBridge, callId = "c1") => b.inbound(ev("tool.request", { callId, tool: "read", category: "READ" }));
 
+describe("segment creation goes through patch", () => {
+  it("replaces state.items immutably and notifies subscribers with the new segment", () => {
+    const { bridge, store } = mk();
+    const before = store.state;
+    const beforeItems = before.items;
+    const seen: number[] = [];
+    store.subscribe(() => seen.push(store.state.items.length));
+    text(bridge, "hi");
+    expect(store.state).not.toBe(before);
+    expect(store.state.items).not.toBe(beforeItems);
+    expect(beforeItems.length).toBe(store.state.items.length - 1);
+    expect(seen[0]).toBe(store.state.items.length);
+    expect(store.state.items.at(-1)?.text).toBe("hi");
+  });
+});
+
 describe("run segments", () => {
   it("breaks the segment around an answered question", () => {
     const { bridge, store } = mk();
