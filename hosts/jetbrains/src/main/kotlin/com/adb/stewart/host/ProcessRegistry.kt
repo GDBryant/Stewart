@@ -1,6 +1,7 @@
 package com.adb.stewart.host
 
 import com.intellij.execution.process.OSProcessUtil
+import com.intellij.openapi.diagnostic.Logger
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -18,14 +19,42 @@ import kotlin.concurrent.thread
 class ProcessRegistry(private val notify: (String, JsonObject) -> Unit) {
     private val handles = ConcurrentHashMap<String, Process>()
 
+    companion object {
+        private val LOG = Logger.getInstance(ProcessRegistry::class.java)
+
+        /**
+         * `ProcessBuilder` looks a bare command up on the *JVM's* PATH, never on the PATH set in the
+         * child's environment, so an IDE launched without the login-shell PATH (nvm, asdf, ...) cannot
+         * start `pnpm` even though the sidecar passes the shell env. Resolve a bare name against the
+         * child's PATH ourselves; anything with a separator, or not found, is returned unchanged.
+         */
+        fun resolveCommand(cmd: String, path: String?, isWindows: Boolean = System.getProperty("os.name").startsWith("Windows")): String {
+            if (isWindows || cmd.isEmpty() || cmd.contains('/') || path.isNullOrEmpty()) return cmd
+            for (dir in path.split(File.pathSeparator)) {
+                if (dir.isEmpty()) continue
+                val f = File(dir, cmd)
+                if (f.isFile && f.canExecute()) return f.path
+            }
+            return cmd
+        }
+    }
+
     fun run(handle: String, argv: List<String>, cwd: String?, env: Map<String, String>?): JsonElement {
         val pb = ProcessBuilder(argv)
         if (!cwd.isNullOrBlank()) pb.directory(File(cwd))
         env?.let { pb.environment().putAll(it) }
+        val resolved = if (argv.isEmpty()) "" else resolveCommand(argv[0], pb.environment()["PATH"])
+        if (argv.isNotEmpty() && resolved != argv[0]) pb.command(listOf(resolved) + argv.drop(1))
+        LOG.info("proc.run handle=$handle argv0=${argv.firstOrNull()} resolved=$resolved cwd=${cwd ?: "(inherit)"} cwdExists=${cwd.isNullOrBlank() || File(cwd).isDirectory} childPath=${pb.environment()["PATH"]?.take(300)} envKeys=${env?.size ?: 0}")
         val nullDevice = if (System.getProperty("os.name").startsWith("Windows")) "NUL" else "/dev/null"
         pb.redirectInput(ProcessBuilder.Redirect.from(File(nullDevice)))
         pb.redirectErrorStream(true)
-        val p = pb.start()
+        val p = try {
+            pb.start()
+        } catch (e: IOException) {
+            LOG.warn("proc.run start failed handle=$handle argv0=${argv.firstOrNull()} resolved=$resolved cwd=$cwd jvmPath=${System.getenv("PATH")?.take(300)}: ${e.message}")
+            throw e
+        }
         handles[handle] = p
         thread(name = "stewart-proc-out-$handle", isDaemon = true) {
             try {

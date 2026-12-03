@@ -32,6 +32,34 @@ class ProcessRegistryTest {
     }
 
     @Test
+    fun `resolveCommand finds a bare name on the child PATH, not the JVM PATH`() {
+        val dir = java.nio.file.Files.createTempDirectory("stewart-bin").toFile()
+        val tool = java.io.File(dir, "fake-tool-xyz").apply { writeText("#!/bin/sh\necho ok\n"); setExecutable(true) }
+        assertEquals(tool.path, ProcessRegistry.resolveCommand("fake-tool-xyz", "/nonexistent:${dir.path}", isWindows = false))
+        assertEquals("fake-tool-xyz", ProcessRegistry.resolveCommand("fake-tool-xyz", "/nonexistent", isWindows = false))
+        assertEquals("/bin/sh", ProcessRegistry.resolveCommand("/bin/sh", dir.path, isWindows = false))
+        assertEquals("fake-tool-xyz", ProcessRegistry.resolveCommand("fake-tool-xyz", dir.path, isWindows = true))
+    }
+
+    @Test
+    fun `run starts a bare command found only on the env PATH`() {
+        val dir = java.nio.file.Files.createTempDirectory("stewart-bin").toFile()
+        java.io.File(dir, "fake-tool-xyz").apply { writeText("#!/bin/sh\necho from-env-path\n"); setExecutable(true) }
+        val (reg, events) = rig()
+        reg.run("h-path", listOf("fake-tool-xyz"), null, mapOf("PATH" to "${dir.path}:/usr/bin:/bin"))
+        val out = StringBuilder()
+        var code: Int? = null
+        val deadline = System.currentTimeMillis() + 10_000
+        while (code == null && System.currentTimeMillis() < deadline) {
+            val (m, p) = events.poll(10, TimeUnit.SECONDS) ?: break
+            if (m == "proc.output") out.append(p["data"]!!.jsonPrimitive.content)
+            if (m == "proc.exit") code = p["code"]!!.jsonPrimitive.content.toInt()
+        }
+        assertTrue(out.toString().contains("from-env-path"))
+        assertEquals(0, code)
+    }
+
+    @Test
     fun `child sees EOF on stdin`() {
         val (reg, events) = rig()
         reg.run("h2", listOf("/bin/cat"), null, null)
