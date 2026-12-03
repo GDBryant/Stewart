@@ -28,7 +28,7 @@ function toOpenAIMessages(req: ChatRequest) {
       return { role: "assistant", content: m.content || null, tool_calls: m.toolCalls?.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.arguments) } })) };
     }
     if (m.images?.length) {
-      return { role: m.role, content: [{ type: "text", text: m.content }, ...m.images.map((b64) => ({ type: "image_url", image_url: { url: `data:image/png;base64,${b64}` } }))] };
+      return { role: m.role, content: [{ type: "text", text: m.content }, ...m.images.map((b64) => ({ type: "image_url", image_url: { url: b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}` } }))] };
     }
     return { role: m.role, content: m.content };
   });

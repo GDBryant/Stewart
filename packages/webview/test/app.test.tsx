@@ -571,7 +571,9 @@ describe("chat.cleared", () => {
 });
 
 describe("webview images", () => {
-  const pngFile = (size = 4) => new File([new Uint8Array(size)], "a.png", { type: "image/png" });
+  const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47];
+  const JPEG_HEAD = [0xff, 0xd8, 0xff, 0xe0];
+  const pngFile = (size = 8) => new File([new Uint8Array([...PNG_HEAD, ...new Array(size - 4).fill(0)])], "a.png", { type: "image/png" });
   const picker = () => document.querySelector('input[type="file"]') as HTMLInputElement;
   const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 10)); });
 
@@ -585,6 +587,17 @@ describe("webview images", () => {
     const msg = bridge.sent.find((m) => m.type === "chat.send");
     expect(msg && msg.type === "chat.send" && msg.images?.[0]).toMatch(/^data:image\/png;base64,/);
     expect(store.state.pendingImages).toHaveLength(0);
+  });
+
+  it("paste of a mislabeled or untyped file is attached with the type sniffed from its bytes", async () => {
+    const { store } = mk();
+    const ta = screen.getByPlaceholderText("Ask Stewart");
+    const mk1 = (head: number[], type: string) => new File([new Uint8Array([...head, 0, 0, 0, 0, 0, 0, 0, 0])], "clip", { type });
+    for (const f of [mk1(JPEG_HEAD, "image/png"), mk1(PNG_HEAD, ""), mk1(PNG_HEAD, "image/bmp")]) {
+      fireEvent.paste(ta, { clipboardData: { items: [{ kind: "file", getAsFile: () => f }] } });
+    }
+    await vi.waitFor(() => expect(store.state.pendingImages).toHaveLength(3));
+    expect(store.state.pendingImages.map((u) => /^data:([^;]+);/.exec(u)?.[1])).toEqual(["image/jpeg", "image/png", "image/png"]);
   });
 
   it("rejects a non-image file", async () => {

@@ -10,16 +10,29 @@ describe("parseImageData", () => {
   });
 });
 
+const b64 = (bytes: number[]) => Buffer.from([...bytes, 0, 0, 0, 0, 0, 0, 0, 0]).toString("base64");
+const PNG = b64([0x89, 0x50, 0x4e, 0x47]);
+const JPEG = b64([0xff, 0xd8, 0xff, 0xe0]);
+
 describe("normalizeImages", () => {
   it("normalizes to data URIs and drops over-limit images and extras", () => {
-    const small = "a".repeat(100);
-    const huge = "A".repeat(Math.ceil((IMAGE_LIMITS.maxBytes + 1) / 0.75) + 4);
-    const r = normalizeImages([small, huge, "data:image/gif;base64,R2lm"]);
-    expect(r.images).toEqual([`data:image/png;base64,${small}`, "data:image/gif;base64,R2lm"]);
+    const huge = PNG + "A".repeat(Math.ceil((IMAGE_LIMITS.maxBytes + 1) / 0.75) + 4);
+    const r = normalizeImages([PNG, huge, `data:image/png;base64,${PNG}`]);
+    expect(r.images).toEqual([`data:image/png;base64,${PNG}`, `data:image/png;base64,${PNG}`]);
     expect(r.dropped).toBe(1);
-    const many = normalizeImages(Array.from({ length: IMAGE_LIMITS.maxPerMessage + 2 }, () => small));
+    const many = normalizeImages(Array.from({ length: IMAGE_LIMITS.maxPerMessage + 2 }, () => PNG));
     expect(many.images).toHaveLength(IMAGE_LIMITS.maxPerMessage);
     expect(many.dropped).toBe(2);
+  });
+
+  it("corrects a mislabeled media type from the bytes", () => {
+    expect(normalizeImages([`data:image/png;base64,${JPEG}`]).images).toEqual([`data:image/jpeg;base64,${JPEG}`]);
+    expect(normalizeImages([JPEG]).images).toEqual([`data:image/jpeg;base64,${JPEG}`]);
+  });
+
+  it("drops payloads that are not images", () => {
+    const r = normalizeImages(["data:image/png;base64,QUJD", "!!!", ""]);
+    expect(r).toEqual({ images: [], dropped: 3 });
   });
 });
 

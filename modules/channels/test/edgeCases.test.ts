@@ -56,7 +56,7 @@ describe("OllamaAdapter edge cases", () => {
     ]);
     const r = req({
       messages: [
-        { role: "user", content: "look", images: ["aGk="] },
+        { role: "user", content: "look", images: ["data:image/jpeg;base64,aGk="] },
         { role: "assistant", content: "ok", toolCalls: [{ id: "c1", name: "ReadFile", arguments: { path: "a" } }] },
         { role: "tool", toolCallId: "c1", content: "data" },
       ],
@@ -144,14 +144,15 @@ describe("OpenAICompatAdapter edge cases", () => {
     await collect(
       new OpenAICompatAdapter({ fetcher }).chat(aCfg, "k", req({
         messages: [
-          { role: "user", content: "see", images: ["QUJD"] },
+          { role: "user", content: "see", images: ["data:image/jpeg;base64,QUJD", "QUJD"] },
           { role: "assistant", content: "", toolCalls: [{ id: "c1", name: "T", arguments: { x: 1 } }] },
           { role: "tool", toolCallId: "c1", content: "out" },
         ],
       })),
     );
     const msgs = JSON.parse(calls[0].body!).messages;
-    expect(msgs[0].content[1].image_url.url).toContain("data:image/png;base64,QUJD");
+    expect(msgs[0].content[1].image_url.url).toBe("data:image/jpeg;base64,QUJD");
+    expect(msgs[0].content[2].image_url.url).toBe("data:image/png;base64,QUJD");
     expect(msgs[1].tool_calls[0].function.arguments).toBe('{"x":1}');
     expect(msgs[1].content).toBeNull();
     expect(msgs[2].tool_call_id).toBe("c1");

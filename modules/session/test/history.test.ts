@@ -55,6 +55,17 @@ describe("ChatHistoryStore", () => {
     expect(loaded?.[0].images).toEqual([PNG, PNG]);
   });
 
+  it("stores a mislabeled image under its sniffed type and extension", async () => {
+    const { store, files } = mkStore();
+    const jpegAsPng = `data:image/png;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]).toString("base64")}`;
+    await store.save("s1", [{ role: "user", content: "see", images: [jpegAsPng] }], 1);
+    const imageFiles = Object.keys(files).filter((k) => k.includes("-images/"));
+    expect(imageFiles).toHaveLength(1);
+    expect(imageFiles[0]).toMatch(/\.jpeg$/);
+    const loaded = await store.load("s1");
+    expect(loaded?.[0].images?.[0]).toMatch(/^data:image\/jpeg;base64,/);
+  });
+
   it("sweeps orphaned images on save and keeps referenced ones", async () => {
     const { store, files } = mkStore();
     await store.save("s1", [{ role: "user", content: "a", images: [PNG] }], 1);

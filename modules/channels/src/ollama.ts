@@ -36,7 +36,7 @@ function toOllamaMessages(req: ChatRequest) {
     if (m.role === "assistant") {
       return { role: "assistant", content: m.content, tool_calls: m.toolCalls?.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })) };
     }
-    return { role: m.role, content: m.content, images: m.images };
+    return { role: m.role, content: m.content, images: m.images?.map((i) => i.replace(/^data:[^;]+;base64,/, "")) };
   });
 }
 

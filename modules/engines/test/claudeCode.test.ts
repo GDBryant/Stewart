@@ -576,11 +576,11 @@ describe("claude-code line helpers", () => {
   });
 
   it("encodes images as base64 content blocks", () => {
-    const transcript: ChatMessage[] = [{ role: "user", content: "look", images: ["data:image/png;base64,AAAA"] } as ChatMessage];
+    const transcript: ChatMessage[] = [{ role: "user", content: "look", images: ["data:image/jpeg;base64,AAAA"] } as ChatMessage];
     const line = JSON.parse(userLine(transcript));
     expect(line.message.content).toEqual([
       { type: "text", text: "look" },
-      { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } },
     ]);
   });
 });

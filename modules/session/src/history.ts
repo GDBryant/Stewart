@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { HostPort } from "@stewart/kernel";
 import type { ChatMessage } from "@stewart/kernel";
 import { mediaTypeFor } from "@stewart/kernel";
+import { sniffImage } from "@stewart/context";
 
 export interface StoredImage {
   file: string;
@@ -99,9 +100,10 @@ export class ChatHistoryStore {
     const out: NonNullable<StoredMessage["images"]> = [];
     for (let i = 0; i < images.length; i++) {
       const parsed = /^data:([^;]+);base64,(.*)$/s.exec(images[i]);
-      const mediaType = parsed?.[1] ?? "image/png";
       const b64 = parsed?.[2] ?? images[i];
-      const hash = await sha256Hex(b64ToBytes(b64));
+      const bytes = b64ToBytes(b64);
+      const mediaType = sniffImage(bytes) ?? parsed?.[1] ?? "image/png";
+      const hash = await sha256Hex(bytes);
       const file = `${hash}.${extFor(mediaType)}`;
       keep.add(file);
       if (!(await this.host.files.exists(`${this.imagesDir(sessionId)}/${file}`))) {

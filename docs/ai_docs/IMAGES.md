@@ -68,12 +68,13 @@ All routes build an `ImageAttachment` (`chat/ImageAttachment.kt`) via `ImageLoad
 
 ## Known gaps
 
+- Byte validation: `normalizeImages` (`@stewart/context`, `sniffImage`) identifies PNG/JPEG/GIF/WebP/BMP from magic bytes, rewrites the data URI with the true type and drops non-images (counted in `dropped`). The webview sniffs pasted/dropped/picked files the same way (clipboard `File.type` is unreliable), history stores files under the sniffed extension, OpenAI uses the carried type and Ollama gets bare base64.
 - Orchestrator workers and non-planner levels get no images in v1 (`agents/Orchestrator.kt`).
 - No image-reading tool in v1 (v2 adds `ReadImage`/`GenerateImage`); file paths in text are not auto-read.
 - Image plus text clipboard pastes as text only.
 - Animated GIF frame handling by providers is unverified.
 - Deferred minors (from the image-attachments SDD ledger):
-  - Media type comes from the extension, not content sniffing.
+  - Hosts still label by extension, but core re-sniffs bytes (below), so a wrong host label is corrected.
   - Photos downscaled above 1568 px are PNG and can exceed 5 MB, which is then rejected.
   - Decompression bombs are not guarded (OOM risk).
   - `ImageAttachment.toString` shows the array reference.

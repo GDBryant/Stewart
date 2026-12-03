@@ -5,23 +5,44 @@ import { SlashMenu } from "./SlashMenu.js";
 import type { Store } from "./state.js";
 import type { OutboxItem } from "./stateTypes.js";
 
-function dataUriFromFile(file: File, done: (uri: string) => void): void {
-  const r = new FileReader();
-  r.onload = () => done(String(r.result));
-  r.readAsDataURL(file);
+const SIGNATURES: [string, number[]][] = [
+  ["image/png", [0x89, 0x50, 0x4e, 0x47]],
+  ["image/jpeg", [0xff, 0xd8, 0xff]],
+  ["image/gif", [0x47, 0x49, 0x46, 0x38]],
+];
+
+/** Media type from the leading bytes; clipboard File.type is unreliable. Duplicated from core on purpose. */
+function sniffType(b: Uint8Array): string | undefined {
+  const hit = SIGNATURES.find(([, sig]) => sig.every((v, i) => b[i] === v));
+  if (hit) return hit[0];
+  const at = (o: number, s: string) => [...s].every((c, i) => b[o + i] === c.charCodeAt(0));
+  return b.length >= 12 && at(0, "RIFF") && at(8, "WEBP") ? "image/webp" : undefined;
 }
 
-function isImageFile(f: File): boolean {
-  return /^image\/(png|jpe?g|gif|webp)$/.test(f.type);
+function toBase64(b: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Read the file's bytes and hand back a data URI with the sniffed type, or undefined if not a supported image. */
+function dataUriFromFile(file: File, done: (uri: string | undefined) => void): void {
+  const r = new FileReader();
+  r.onload = () => {
+    const bytes = new Uint8Array(r.result as ArrayBuffer);
+    const type = sniffType(bytes);
+    done(type ? `data:${type};base64,${toBase64(bytes)}` : undefined);
+  };
+  r.onerror = () => done(undefined);
+  r.readAsArrayBuffer(file);
 }
 
 function attachFiles(store: Store, files: Iterable<File>): void {
   for (const f of files) {
-    if (!isImageFile(f)) {
-      store.composer.rejectAttachment("only PNG, JPEG, GIF and WebP images can be attached");
-      continue;
-    }
-    dataUriFromFile(f, (uri) => store.composer.addImage(uri));
+    dataUriFromFile(f, (uri) => {
+      if (uri) store.composer.addImage(uri);
+      else store.composer.rejectAttachment("only PNG, JPEG, GIF and WebP images can be attached");
+    });
   }
 }
 
