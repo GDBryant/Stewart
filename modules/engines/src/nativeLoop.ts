@@ -16,10 +16,29 @@ function measuredOf(out: ModelOut, len: number): { tokens: number; len: number }
   return out.inTokens > 0 ? { tokens: out.inTokens, len } : undefined;
 }
 
+function mergeHostTools(raw: EngineTurn): EngineTurn {
+  return raw.hostTools ? { ...raw, tools: new ToolRegistry([...raw.tools.tools, ...raw.hostTools.tools]) } : raw;
+}
+
+function noCallsOutcome(turn: EngineTurn, content: string, fakeRetries: number): { retry: boolean; event: EngineEvent } {
+  const hit = findFakeCall(content, turn.tools.specs.map((s) => s.name));
+  if (!hit) return { retry: false, event: { kind: "finished", reason: "stop" } };
+  if (fakeRetries < MAX_FAKE_RETRIES) {
+    turn.transcript.push({ role: "user", content: FAKE_CALL_NUDGE });
+    return { retry: true, event: { kind: "diag", tag: "fake_tool_call", detail: `${hit.name} ${content.length}` } };
+  }
+  return { retry: false, event: { kind: "finished", reason: "error", error: `model emitted a tool call as text ${MAX_FAKE_RETRIES + 1} times; not executed` } };
+}
+
+function postBatchStop(turn: EngineTurn, g: Guards): EngineEvent | undefined {
+  if (g.loop.trip) return { kind: "finished", reason: "loop_guard", error: g.loop.trip };
+  if (turn.signal.aborted) return { kind: "finished", reason: "cancelled" };
+  return undefined;
+}
+
 async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
-  const turn = raw.hostTools ? { ...raw, tools: new ToolRegistry([...raw.tools.tools, ...raw.hostTools.tools]) } : raw;
+  const turn = mergeHostTools(raw);
   const g = newGuards(turn);
-  const guard = g.loop;
   const policy = g.policy;
   const reads = new ReadGuard();
   readGuards.set(turn, reads);
@@ -42,27 +61,16 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
       break;
     }
     if (!out.calls.length) {
-      const hit = findFakeCall(out.content, turn.tools.specs.map((s) => s.name));
-      if (hit) {
-        if (fakeRetries < MAX_FAKE_RETRIES) {
-          fakeRetries++;
-          yield { kind: "diag", tag: "fake_tool_call", detail: `${hit.name} ${out.content.length}` };
-          turn.transcript.push({ role: "user", content: FAKE_CALL_NUDGE });
-          continue;
-        }
-        yield { kind: "finished", reason: "error", error: `model emitted a tool call as text ${MAX_FAKE_RETRIES + 1} times; not executed` };
-        return;
-      }
-      yield { kind: "finished", reason: "stop" };
-      return;
+      const outcome = noCallsOutcome(turn, out.content, fakeRetries);
+      yield outcome.event;
+      if (!outcome.retry) return;
+      fakeRetries++;
+      continue;
     }
     yield* runBatches(turn, out.calls, g);
-    if (guard.trip) {
-      yield { kind: "finished", reason: "loop_guard", error: guard.trip };
-      return;
-    }
-    if (turn.signal.aborted) {
-      yield { kind: "finished", reason: "cancelled" };
+    const stop = postBatchStop(turn, g);
+    if (stop) {
+      yield stop;
       return;
     }
   }

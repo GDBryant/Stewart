@@ -115,6 +115,16 @@ describe("code-health skill", () => {
     expect(body()).toContain("required JSON contract supplied in the task");
     expect(body()).toContain("declared file or path:start-end scope");
   });
+  it("ships version 4 with cross-file search, band cap, leak/security smells, opaque bundles and multi-gate checks", () => {
+    expect(shippedSkill("code-health")!.version).toBe(4);
+    expect(body()).toContain("Run Search repo-wide");
+    expect(body()).toContain("Yellow (<=9.4)");
+    expect(body()).toContain("unremoved listeners");
+    expect(body()).toContain("weak nonces");
+    expect(body()).toContain("minified bundles as opaque");
+    expect(body()).toContain("typecheck");
+    expect(body()).toContain("never skip on an assumed constraint");
+  });
 });
 
 describe("project-health skill", () => {
@@ -128,6 +138,16 @@ describe("project-health skill", () => {
   it("gets batches from health_batches instead of manual packing", () => {
     expect(body()).toContain("health_batches");
     expect(body()).not.toContain("call ListCodeFiles");
+  });
+  it("ships version 4 with multi-gate checks, headline verification, regression scan and band cap", () => {
+    expect(shippedSkill("project-health")!.version).toBe(4);
+    expect(body()).toContain("typecheck");
+    expect(body()).toContain("never skip a gate on an assumed constraint");
+    expect(body()).toContain("Search and ReadFile");
+    expect(body()).toContain("prior health report");
+    expect(body()).toContain("Yellow (<=9.4)");
+    expect(body()).not.toContain("Stewart");
+    expect(body()).not.toContain("REFACTORING.md");
   });
 });
 
