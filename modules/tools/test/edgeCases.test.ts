@@ -7,6 +7,7 @@ import {
   validateArgs,
   projectTools,
   applyUnifiedPatch,
+  TOOL_ALIASES,
   NOT_ANSWERED_CANCELLED,
   UNCERTAIN_PREFIX,
   type Tool,
@@ -24,6 +25,12 @@ async function setup(files: Record<string, string> = {}) {
   const paths = await ProjectPaths.forProject(h.host);
   return { h, paths, reg: projectTools(h.host, paths) };
 }
+
+describe("public surface", () => {
+  it("exports TOOL_ALIASES with the six foreign aliases", () => {
+    expect(Object.keys(TOOL_ALIASES).sort()).toEqual(["Bash", "Edit", "Glob", "Grep", "Read", "Write"]);
+  });
+});
 
 describe("ToolRegistry + validateArgs + outcomeMessage", () => {
   const tool: Tool = {

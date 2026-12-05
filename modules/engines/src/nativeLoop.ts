@@ -6,6 +6,7 @@ import { ExploreGuard } from "./exploreGuard.js";
 import { LoopGuard } from "./loopGuard.js";
 import { runFunction } from "./functionRun.js";
 import { ReasoningPolicy } from "./reasoningPolicy.js";
+import { findFakeCall } from "./fakeCall.js";
 import { modelTurn, type ModelOut } from "./nativeModel.js";
 import { executeBatch, isParallel, readGuards, type Seen } from "./nativeToolExec.js";
 import { budgetTurn, dropCalls } from "./nativeBudget.js";
@@ -23,6 +24,7 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
   const reads = new ReadGuard();
   readGuards.set(turn, reads);
   let measured: { tokens: number; len: number } | undefined;
+  let fakeRetries = 0;
   for (let n = 0; n < turn.maxTurns; n++) {
     if (turn.signal.aborted) {
       yield { kind: "finished", reason: "cancelled" };
@@ -40,6 +42,17 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
       break;
     }
     if (!out.calls.length) {
+      const hit = findFakeCall(out.content, turn.tools.specs.map((s) => s.name));
+      if (hit) {
+        if (fakeRetries < MAX_FAKE_RETRIES) {
+          fakeRetries++;
+          yield { kind: "diag", tag: "fake_tool_call", detail: `${hit.name} ${out.content.length}` };
+          turn.transcript.push({ role: "user", content: FAKE_CALL_NUDGE });
+          continue;
+        }
+        yield { kind: "finished", reason: "error", error: `model emitted a tool call as text ${MAX_FAKE_RETRIES + 1} times; not executed` };
+        return;
+      }
       yield { kind: "finished", reason: "stop" };
       return;
     }
@@ -55,6 +68,10 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
   }
   yield { kind: "finished", reason: "turn_limit" };
 }
+
+/** Re-prompts allowed when the model emits a tool call as plain text; the next one ends the run `error`. */
+const MAX_FAKE_RETRIES = 2;
+const FAKE_CALL_NUDGE = "[Stewart] Your last reply contained a tool call written as plain text — nothing was executed. Either emit a proper tool call, or give your final answer directly.";
 
 /** Per-run guards the loop consults after each batch of tool calls. */
 interface Guards {

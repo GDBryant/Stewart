@@ -3,6 +3,7 @@ export {
   ToolRegistry, checkReadOnlyCommand, roleIsReadOnly, outcomeMessage, validateArgs, UNCERTAIN_PREFIX, NOT_ANSWERED_CANCELLED,
 } from "./types.js";
 export type { Tool, ToolExecCtx, ToolProvider, ToolOutcome } from "./types.js";
+export { TOOL_ALIASES, type ToolAlias } from "./aliases.js";
 export { projectTools } from "./builtins.js";
 export type { ProjectToolsDeps } from "./builtins.js";
 export { ListCodeFiles } from "./fsRead.js";
