@@ -94,4 +94,5 @@ Active plans:
 - Docs live in `docs/`; add a reference here when adding one.
 - New code always gets tests for both positive and negative cases.
 - Every change ships tests (positive + negative). Coverage target ≥90% line, ≥80% branch; enforced per package by `pnpm test:coverage` in CI.
+- Health reports go to `docs/health_reports/<date>-code-health.md` (dated, in the format of the previous reports), not `health_reports/` at the repo root.
 - New tool-call formats: add to the TS parser with a verbatim fixture test.
