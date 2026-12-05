@@ -115,8 +115,8 @@ describe("code-health skill", () => {
     expect(body()).toContain("required JSON contract supplied in the task");
     expect(body()).toContain("declared file or path:start-end scope");
   });
-  it("ships version 4 with cross-file search, band cap, leak/security smells, opaque bundles and multi-gate checks", () => {
-    expect(shippedSkill("code-health")!.version).toBe(4);
+  it("ships version 5 with cross-file search, band cap, leak/security smells, opaque bundles and multi-gate checks", () => {
+    expect(shippedSkill("code-health")!.version).toBe(5);
     expect(body()).toContain("Run Search repo-wide");
     expect(body()).toContain("Yellow (<=9.4)");
     expect(body()).toContain("unremoved listeners");
@@ -124,6 +124,10 @@ describe("code-health skill", () => {
     expect(body()).toContain("minified bundles as opaque");
     expect(body()).toContain("typecheck");
     expect(body()).toContain("never skip on an assumed constraint");
+  });
+  it("checks intent and behavior before scoring defects", () => {
+    for (const rule of ["producer to consumer", "contradictory tests", "Exclude deliberate faults", "checks []"]) expect(body()).toContain(rule);
+    expect(body()).not.toContain("ignore standard idioms and test fixtures");
   });
 });
 
@@ -139,8 +143,8 @@ describe("project-health skill", () => {
     expect(body()).toContain("health_batches");
     expect(body()).not.toContain("call ListCodeFiles");
   });
-  it("ships version 4 with multi-gate checks, headline verification, regression scan and band cap", () => {
-    expect(shippedSkill("project-health")!.version).toBe(4);
+  it("ships version 5 with multi-gate checks, headline verification, regression scan and band cap", () => {
+    expect(shippedSkill("project-health")!.version).toBe(5);
     expect(body()).toContain("typecheck");
     expect(body()).toContain("never skip a gate on an assumed constraint");
     expect(body()).toContain("Search and ReadFile");
@@ -148,6 +152,9 @@ describe("project-health skill", () => {
     expect(body()).toContain("Yellow (<=9.4)");
     expect(body()).not.toContain("Stewart");
     expect(body()).not.toContain("REFACTORING.md");
+  });
+  it("keeps partial coverage, missing gates and uncertain regressions visible", () => {
+    for (const rule of ["never upgrade partial", "manual reads separately", "build/package", "never infer pass", "newly discovered is not regressed"]) expect(body()).toContain(rule);
   });
 });
 
