@@ -1,10 +1,11 @@
 import path from "node:path";
 import type { HostPort } from "@stewart/kernel";
 import { checkCommands } from "./commandChecks.js";
+import { checkCites, remount } from "./citeChecks.js";
 import type { Check, CheckInput, CheckResult, Evidence, RunCheckArgs, WriteRecord } from "./checkTypes.js";
-import { CHECK_STATUS, FINDING_EVIDENCE } from "./healthContract.js";
+import { CHECK_STATUS, FINDING_EVIDENCE, JSON_BLOCK, scopeOf } from "./healthContract.js";
 
-export type { Check, CheckInput, CheckResult, Evidence, EvidenceCode, RunCheckArgs, WriteRecord } from "./checkTypes.js";
+export type { Check, CheckInput, CheckResult, Evidence, EvidenceCode, ExternalCite, RunCheckArgs, WriteRecord } from "./checkTypes.js";
 
 /** Evidence details, for wire events and human text. */
 export function evidenceText(evidence: Evidence[]): string[] {
@@ -68,45 +69,6 @@ async function checkFiles(files: string[], host: Pick<HostPort, "files">, out: E
   }
 }
 
-const CITATION = /[A-Za-z0-9_][A-Za-z0-9_.\-/]*\.[A-Za-z0-9]{1,12}(?::\d+)?/g;
-
-interface Citation {
-  path: string;
-  line?: number;
-  /** Has a directory part: a missing one is a bad citation; bare names count only when they exist. */
-  slashed: boolean;
-}
-
-function citations(reply: string): Citation[] {
-  const out = new Map<string, Citation>();
-  for (const m of reply.matchAll(CITATION)) {
-    const [p, line] = m[0].split(":");
-    const c = { path: p, line: line ? Number(line) : undefined, slashed: p.includes("/") };
-    out.set(m[0], c);
-  }
-  return [...out.values()];
-}
-
-async function lineCount(host: Pick<HostPort, "files">, p: string): Promise<number> {
-  return (await host.files.read(p)).content.split("\n").length;
-}
-
-/** Evidence for one citation, or null when a bare name is not a file (prose like `e.g.` or `3.0.0`). */
-async function citeEvidence(c: Citation, host: Pick<HostPort, "files">): Promise<Evidence | null> {
-  if (!(await host.files.exists(c.path))) return c.slashed ? { code: "citation_missing", ok: false, detail: `missing citation: ${c.path}` } : null;
-  if (c.line !== undefined && (c.line < 1 || c.line > (await lineCount(host, c.path))))
-    return { code: "citation_bad_line", ok: false, detail: `bad line citation: ${c.path}:${c.line}` };
-  return { code: "cited", ok: true, detail: `cited: ${c.path}${c.line !== undefined ? `:${c.line}` : ""}` };
-}
-
-async function checkCites(args: RunCheckArgs, out: Evidence[]): Promise<void> {
-  for (const c of citations(args.input.reply)) {
-    const e = await citeEvidence(c, args.host);
-    if (e) out.push(e);
-  }
-}
-
-const JSON_BLOCK = /```json\s*\n([\s\S]*?)```/g;
 const BANDS = new Set(["Green", "Yellow", "Red"]);
 const SEVERITIES = new Set(["high", "med", "low"]);
 const EVIDENCE = new Set<string>(FINDING_EVIDENCE);
@@ -184,11 +146,6 @@ function notCheckedErr(v: unknown): string | null {
   return null;
 }
 
-function scopeOf(s: string): { path: string; range?: string } {
-  const m = /^(.*):(\d+-\d+)$/.exec(s);
-  return m ? { path: m[1], range: m[2] } : { path: s };
-}
-
 function inScope(s: string, path: string, line: number | undefined): boolean {
   const want = scopeOf(s);
   if (want.path !== path) return false;
@@ -216,6 +173,36 @@ function healthStaticErr(report: unknown, scope: string[] | undefined): string |
   return scopeErr(r.files, r.findings, scope);
 }
 
+async function missingHealthEvidence(p: string, known: string[], exists: (p: string) => Promise<boolean>): Promise<Evidence> {
+  const candidates = await remount(p, known, exists);
+  if (candidates.length !== 1) return { code: "health_invalid", ok: false, detail: `health report: missing file ${p}` };
+  return { code: "health_invalid", ok: false, detail: `health report: missing file ${p} (did you mean ${candidates[0]}?)`, cite: { token: p, resolved: candidates[0] } };
+}
+
+async function healthPathEvidence(args: RunCheckArgs, paths: string[], out: Evidence[]): Promise<number> {
+  const memo = new Map<string, Promise<boolean>>();
+  const exists = (p: string) => {
+    let hit = memo.get(p);
+    if (!hit) {
+      hit = args.host.files.exists(p).catch(() => false);
+      memo.set(p, hit);
+    }
+    return hit;
+  };
+  const existing: string[] = [];
+  for (const p of new Set(paths)) if (await exists(p)) existing.push(p);
+  const scopeExisting: string[] = [];
+  for (const p of new Set((args.check.healthScope ?? []).map((s) => scopeOf(s).path))) if (await exists(p)) scopeExisting.push(p);
+  const known = [...new Set([...scopeExisting, ...existing])];
+  let missing = 0;
+  for (const p of paths) {
+    if (await exists(p)) continue;
+    missing++;
+    out.push(await missingHealthEvidence(p, known, exists));
+  }
+  return missing;
+}
+
 async function checkHealth(args: RunCheckArgs, out: Evidence[]): Promise<void> {
   const bad = (detail: string) => out.push({ code: "health_invalid", ok: false, detail });
   const blocks = [...args.input.reply.matchAll(JSON_BLOCK)];
@@ -237,12 +224,7 @@ async function checkHealth(args: RunCheckArgs, out: Evidence[]): Promise<void> {
   }
   const r = report as HealthJson;
   const paths = [...r.files.map((f) => f.path), ...(r.findings ?? []).map((f) => f.path), ...r.notChecked];
-  let missing = 0;
-  for (const p of paths)
-    if (!(await args.host.files.exists(p))) {
-      missing++;
-      bad(`health report: missing file ${p}`);
-    }
+  const missing = await healthPathEvidence(args, paths, out);
   if (!missing) out.push({ code: "health_ok", ok: true, detail: `health: ${r.files.length} files, ${r.findings?.length ?? 0} findings` });
 }
 

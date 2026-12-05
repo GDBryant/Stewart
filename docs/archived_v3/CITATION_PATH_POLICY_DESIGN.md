@@ -1,6 +1,6 @@
 # Citation path policy — build spec
 
-Status: proposed. Buildable spec for [the plan](CITATION_PATH_POLICY_PLAN.md) (policy table = plan §2).
+Status: implemented (2026-12-05). Buildable spec for [the plan](CITATION_PATH_POLICY_PLAN.md) (policy table = plan §2).
 Line references verified against `781bd2d`.
 
 ## 0. Deviations from the plan (verified against code)

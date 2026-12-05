@@ -14,7 +14,7 @@ import { HealthTracker } from "./healthJobs.js";
 import { runFunctionTask } from "./functionTask.js";
 import { systemPrompt } from "./lead.js";
 import { policyApprove } from "./policyApprove.js";
-import { err, type Contract } from "./turnState.js";
+import { err, runGrants, type Contract } from "./turnState.js";
 import { runTask } from "./taskRun.js";
 import type { TaskResult } from "./taskTypes.js";
 
@@ -186,7 +186,7 @@ export class ChildRunner {
   }
 
   private childApprove(role: RoleDef): ApproveFn {
-    return policyApprove(role, this.d.permissions.gate(this.d.runId, this.d.parent.controller.signal));
+    return policyApprove(role, this.d.permissions.gate(this.d.runId, this.d.parent.controller.signal, runGrants(this.d.parent)));
   }
 
   private async childTurn(req: ChildRequest): Promise<string> {

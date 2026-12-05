@@ -15,7 +15,7 @@ import { askUserTool, loadSkillTool, setCheckTool, type Declared } from "./sessi
 import { ChildRunner } from "./child.js";
 import { PlanRunner } from "./plan.js";
 import { compactTranscript, type CompactState } from "./compact.js";
-import { closeOpenCalls, type Contract, type RunState } from "./turnState.js";
+import { closeOpenCalls, runGrants, type Contract, type RunState } from "./turnState.js";
 import { stepSaver } from "./stepSave.js";
 import { runTask } from "./taskRun.js";
 import type { TaskDeps, TaskResult } from "./taskTypes.js";
@@ -99,7 +99,7 @@ export async function task(env: TurnEnv, w: TurnWork, o: { goal: string; contrac
       system: async () => (await systemPrompt(env.host, lead, config)) + ((await w.plan.systemNote()) ?? ""),
       tools,
       hostTools,
-      approve: policyApprove(lead, env.permissions.gate(w.runId, w.rs.controller.signal)),
+      approve: policyApprove(lead, env.permissions.gate(w.runId, w.rs.controller.signal, runGrants(w.rs))),
       engineState: w.state,
       contract: o.contract,
       needs: o.needs ?? {},

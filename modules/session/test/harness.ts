@@ -55,6 +55,7 @@ export interface Harness {
   host: HostPort;
   files: Record<string, string>;
   interaction: Interaction;
+  permissions: Permissions;
   config: EffectiveConfig;
   channel: ManagedChannel;
   waitFor(kind: RunEvent["kind"], timeoutMs?: number): Promise<RunEvent>;
@@ -78,13 +79,14 @@ export function harness(over: { config?: EffectiveConfig; channel?: ManagedChann
   const interaction = new Interaction({ ids, clock: systemClock, bus });
   const config = over.config ?? makeConfig();
   const channel = over.channel ?? fakeChannel([[{ kind: "text", text: "hi" }, { kind: "done" }]]);
+  const permissions = new Permissions(interaction);
   const deps: SessionDeps = {
     host,
     bus,
     ids,
     clock: systemClock,
     interaction,
-    permissions: new Permissions(interaction),
+    permissions,
     channelFor: over.channelFor ?? (() => channel),
     config: () => config,
     engineFor: over.engineFor ?? (over.engine ? () => over.engine! : undefined),
@@ -100,6 +102,6 @@ export function harness(over: { config?: EffectiveConfig; channel?: ManagedChann
       setTimeout(() => rej(new Error(`timeout waiting for ${kind}; got ${events.map((e) => e.kind).join(",")}`)), timeoutMs);
     });
   };
-  return { svc, events, host, files, interaction, config, channel, waitFor, setProcHandler, procs, diffShows };
+  return { svc, events, host, files, interaction, permissions, config, channel, waitFor, setProcHandler, procs, diffShows };
 }
 

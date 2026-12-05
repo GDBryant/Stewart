@@ -66,6 +66,35 @@ export class ProjectPaths {
     return this.resolveExternal(abs);
   }
 
+  /**
+   * Absolute path of a citation outside the tracked tree, or null: `<base>/node_modules/<token>`
+   * (nearest ancestor first), else a real file under a canonical readRoot. Nested `node_modules`
+   * are searched only under the supplied `near` ancestors.
+   */
+  async resolveExternalCitation(token: string, near: string[] = []): Promise<string | null> {
+    if (this.base === "." || unsafeCitationPath(token) || deniedDirReason(token)) return null;
+    return (await this.nodeModulesCitation(token, near)) ?? (await this.readRootCitation(token));
+  }
+
+  private async nodeModulesCitation(token: string, near: string[]): Promise<string | null> {
+    for (const prefix of citationPrefixes(near)) {
+      const rel = `${prefix}/node_modules/${token}`;
+      if (await this.host.files.exists(rel)) return this.absolute(rel);
+    }
+    const root = `node_modules/${token}`;
+    return (await this.host.files.exists(root)) ? this.absolute(root) : null;
+  }
+
+  private async readRootCitation(token: string): Promise<string | null> {
+    for (const root of await this.canonicalRoots()) {
+      for (const candidate of [`${root}/${token}`, `/${token}`]) {
+        const hit = await canonicalInside(candidate, root);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
   private async resolveExternal(abs: string): Promise<string> {
     const roots = await this.canonicalRoots();
     if (roots.length === 0) {
@@ -106,6 +135,22 @@ export class ProjectPaths {
   stat(rel: string): Promise<{ size: number }> {
     return this.host.files.stat(rel);
   }
+}
+
+function unsafeCitationPath(p: string): boolean {
+  return p.includes("\\") || /^[A-Za-z]:\//.test(p) || p.split("/").some((s) => s === "" || s === "..");
+}
+
+function citationPrefixes(near: string[]): string[] {
+  const clean = near.map((p) => p.replace(/\\/g, "/")).filter((p) => !unsafeCitationPath(p) && !deniedDirReason(p));
+  return [...new Set(clean)].sort((a, b) => b.split("/").length - a.split("/").length);
+}
+
+async function canonicalInside(candidate: string, root: string): Promise<string | null> {
+  const real = await fsp.realpath(candidate).catch(() => null);
+  if (!real) return null;
+  const canon = real.replace(/\\/g, "/");
+  return canon === root || canon.startsWith(`${root}/`) ? canon : null;
 }
 
 /** Deny reason for a workspace-relative path inside a denied dir, or null. `.stewart/scratch/` is allowed. */

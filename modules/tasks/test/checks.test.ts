@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeHost } from "@stewart/kernel";
-import { declaredCheck, evidenceText, failureText, runCheck, type CheckInput, type CheckResult } from "../src/api.js";
+import { declaredCheck, evidenceText, failureText, runCheck, type CheckInput, type CheckResult, type RunCheckArgs } from "../src/api.js";
 
 const baseInput = (over: Partial<CheckInput> = {}): CheckInput => ({ reply: "done", writes: [], changed: [], ...over });
 const details = (r: CheckResult) => evidenceText(r.evidence);
@@ -315,11 +315,15 @@ describe("runCheck reply rule", () => {
 });
 
 describe("runCheck cites rule", () => {
-  const cited = async (files: Record<string, string>, reply: string, reads?: number) => {
+  const cited = async (files: Record<string, string>, reply: string, opts: { reads?: number; scope?: string[]; schema?: boolean; externalCite?: RunCheckArgs["externalCite"] } = {}) => {
     const { host } = fakeHost(files);
-    return runCheck({ check: { cites: true }, input: baseInput({ reply, reads }), host, cwd: "/p" });
+    const check = { cites: true, ...(opts.schema ? { schema: "health" as const } : {}), ...(opts.scope ? { healthScope: opts.scope } : {}) };
+    return runCheck({ check, input: baseInput({ reply, reads: opts.reads }), host, cwd: "/p", ...(opts.externalCite ? { externalCite: opts.externalCite } : {}) });
   };
   const lines = (n: number) => Array.from({ length: n }, (_, i) => `l${i}`).join("\n");
+  const healthReply = (report: unknown, prose = "Reviewed.") => `${prose}\n\`\`\`json\n${JSON.stringify(report)}\n\`\`\``;
+  const healthReport = (path: string, extra: Record<string, unknown> = {}) => ({ files: [{ path, loc: 1, score: 9, band: "Yellow" }], findings: [], notChecked: [], checks: [], ...extra });
+
   it("passes when every cited path exists", async () => {
     const r = await cited({ "src/a.ts": lines(20), "lib/b.py": "y" }, "Found it in src/a.ts:12 and lib/b.py.");
     expect(r.passed).toBe(true);
@@ -343,6 +347,180 @@ describe("runCheck cites rule", () => {
   it("needs no minimum number of citations", async () => {
     const r = await cited({}, "No issues found.");
     expect(r.passed).toBe(true);
+  });
+
+  it("splits glued root filenames in prose enumerations", async () => {
+    const r = await cited({ "package.json": "{}", "tsconfig.json": "{}" }, "JSON.parse of package.json/tsconfig.json without try/catch.");
+    expect(r.passed).toBe(true);
+    expect(details(r)).toEqual(["cited: package.json", "cited: tsconfig.json"]);
+  });
+  it("skips absent bare parts of a prose enumeration", async () => {
+    const r = await cited({}, "reads of run.ts/workspace.ts");
+    expect(r.passed).toBe(true);
+    expect(r.evidence).toEqual([]);
+  });
+  it("checks slashed parts of a prose enumeration without re-splitting them", async () => {
+    const r = await cited({ "src/a.ts": "x" }, "See src/a.ts/src/nofile.ts.");
+    expect(r.passed).toBe(false);
+    expect(details(r)).toEqual(["cited: src/a.ts", "missing citation: src/nofile.ts"]);
+  });
+
+  it("passes a short form of a file cited in full by the same health report", async () => {
+    const full = "packages/protocol/src/index.ts";
+    const reply = healthReply(healthReport(full), "The parser entry is protocol/index.ts.");
+    const r = await cited({ [full]: "x" }, reply, { schema: true });
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_shortform")?.detail).toBe(`cited: protocol/index.ts → ${full}`);
+    expect(code(r, "citation_shortform")?.cite).toEqual({ token: "protocol/index.ts", resolved: full });
+  });
+  it("does not pass a short form with a mismatched directory segment", async () => {
+    const full = "packages/protocol/src/index.ts";
+    const reply = healthReply(healthReport(full), "The parser entry is wrong-pkg/index.ts.");
+    const r = await cited({ [full]: "x" }, reply, { schema: true });
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: wrong-pkg/index.ts");
+  });
+  it("passes a short form even when two cited files match it", async () => {
+    const files = { "packages/a/src/index.ts": "a", "packages/b/src/index.ts": "b" };
+    const reply = "packages/a/src/index.ts and packages/b/src/index.ts both matter. See src/index.ts.";
+    const r = await cited(files, reply);
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_shortform")?.ok).toBe(true);
+  });
+  it("checks a short-form line number against the resolved files", async () => {
+    const full = "packages/protocol/src/index.ts";
+    const reply = healthReply(healthReport(full), "The parser entry is protocol/index.ts:999.");
+    const r = await cited({ [full]: "one\ntwo" }, reply, { schema: true });
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_bad_line")?.detail).toBe("bad line citation: protocol/index.ts:999");
+  });
+
+  it("remounts a truncated citation under one scope ancestor", async () => {
+    const full = "packages/evals/src/swebench/main.ts";
+    const r = await cited({ [full]: "x" }, "The runner is swebench/main.ts.", { scope: [full] });
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_remounted")?.detail).toBe(`cited: swebench/main.ts → ${full} (remounted)`);
+    expect(code(r, "citation_remounted")?.cite).toEqual({ token: "swebench/main.ts", resolved: full });
+  });
+  it("fails an ambiguous remount instead of guessing", async () => {
+    const files = { "one/z.ts": "1", "two/z.ts": "2", "one/x/a.ts": "1", "two/x/a.ts": "2" };
+    const r = await cited(files, "See x/a.ts.", { scope: ["one/z.ts", "two/z.ts"] });
+    expect(r.passed).toBe(false);
+    const missing = code(r, "citation_missing");
+    expect(missing?.detail).toBe("ambiguous citation: x/a.ts (one/x/a.ts, two/x/a.ts)");
+    expect(missing?.cite?.candidates).toEqual(["one/x/a.ts", "two/x/a.ts"]);
+  });
+  it("still fails a fabricated citation", async () => {
+    const r = await cited({}, "See swebench/nofile.ts.");
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: swebench/nofile.ts");
+  });
+  it("never auto-resolves a token with parent segments", async () => {
+    const r = await cited({ "etc/x.ts": "x" }, "See src/../../etc/x.ts.", { scope: ["src/z.ts"] });
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: src/../../etc/x.ts");
+  });
+
+  it("passes an allowed external citation through the externalCite port", async () => {
+    const abs = "/p/node_modules/zod/lib/x.js";
+    const r = await cited({}, "See zod/lib/x.js.", { externalCite: async () => ({ status: "allow", abs }) });
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_external_granted")?.detail).toBe(`cited (external, approved): zod/lib/x.js → ${abs}`);
+  });
+  it("fails a denied external citation", async () => {
+    const abs = "/p/node_modules/zod/lib/x.js";
+    const r = await cited({}, "See zod/lib/x.js.", { externalCite: async () => ({ status: "deny", abs }) });
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_external_denied")?.detail).toBe("external citation denied: zod/lib/x.js");
+  });
+  it("fails as missing when external resolution is null, absent, or throws", async () => {
+    for (const externalCite of [async () => null, undefined, async () => { throw new Error("boom"); }]) {
+      const r = await cited({}, "See zod/lib/x.js.", { externalCite });
+      expect(r.passed).toBe(false);
+      expect(code(r, "citation_missing")?.detail).toBe("missing citation: zod/lib/x.js");
+    }
+  });
+  it("does not invoke externalCite for a token that exists in the project", async () => {
+    let calls = 0;
+    const externalCite = async () => {
+      calls++;
+      return null;
+    };
+    const r = await cited({ "src/a.ts": "x" }, "See src/a.ts.", { externalCite });
+    expect(r.passed).toBe(true);
+    expect(calls).toBe(0);
+  });
+
+  it("ignores citation-shaped text inside a valid health json block", async () => {
+    const report = healthReport("src/a.ts", {
+      findings: [{ path: "src/a.ts", line: 1, smell: "mentions swebench/git.ts", severity: "low", refactor: "propose swebench/git.ts", evidence: "unverified", verification: "read swebench/git.ts" }],
+      checks: [{ name: "scan swebench/git.ts", command: "cat swebench/git.ts", status: "not run", detail: "missing swebench/git.ts" }],
+    });
+    const r = await cited({ "src/a.ts": "x" }, healthReply(report), { schema: true });
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_missing")).toBeUndefined();
+  });
+  it("flags the same token when it appears in prose outside the health json block", async () => {
+    const r = await cited({ "src/a.ts": "x" }, healthReply(healthReport("src/a.ts"), "Reviewed. See swebench/git.ts."), { schema: true });
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: swebench/git.ts");
+  });
+  it("scans json-block text when the schema is not health", async () => {
+    const report = healthReport("src/a.ts", { checks: [{ name: "scan", command: "cat swebench/git.ts", status: "not run", detail: "missing" }] });
+    const r = await cited({ "src/a.ts": "x" }, healthReply(report, "Reviewed."));
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: swebench/git.ts");
+  });
+  it("handles invalid health json without throwing or inventing citations", async () => {
+    const r = await cited({}, "```json\n{nope\n```", { schema: true });
+    expect(r.passed).toBe(false);
+    expect(details(r)).toEqual(["health report: invalid JSON"]);
+  });
+
+  it("passes an absent proposed file marked in prose", async () => {
+    const r = await cited({}, "Add proposed: swebench/git.ts for the refactor.");
+    expect(r.passed).toBe(true);
+    expect(code(r, "citation_proposed")?.detail).toBe("proposed (not checked): swebench/git.ts");
+  });
+  it("accepts markdown quoting around a proposed marker", async () => {
+    for (const prose of ["proposed: `swebench/git.ts`", "**Proposed:** swebench/git.ts"]) {
+      const r = await cited({}, prose);
+      expect(r.passed).toBe(true);
+      expect(code(r, "citation_proposed")?.ok).toBe(true);
+    }
+  });
+  it("does not exempt a token when any occurrence is unmarked", async () => {
+    const r = await cited({}, "proposed: swebench/git.ts then cite swebench/git.ts again");
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: swebench/git.ts");
+  });
+  it("exempts only the token directly after a proposed marker", async () => {
+    const r = await cited({}, "proposed: a/x.ts and a/y.ts");
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_proposed")?.detail).toBe("proposed (not checked): a/x.ts");
+    expect(code(r, "citation_missing")?.detail).toBe("missing citation: a/y.ts");
+  });
+  it("ignores the proposed marker when the file exists and checks the line", async () => {
+    const r = await cited({ "src/a.ts": lines(3) }, "proposed: src/a.ts:999");
+    expect(r.passed).toBe(false);
+    expect(code(r, "citation_bad_line")?.detail).toBe("bad line citation: src/a.ts:999");
+  });
+  it("does not accept malformed proposed markers", async () => {
+    for (const prose of ["proposed file: a/x.ts", "proposed a/x.ts"]) {
+      const r = await cited({}, prose);
+      expect(r.passed).toBe(false);
+      expect(code(r, "citation_missing")?.detail).toBe("missing citation: a/x.ts");
+    }
+  });
+  it("does not invoke externalCite for a proposed token", async () => {
+    let calls = 0;
+    const externalCite = async () => {
+      calls++;
+      return null;
+    };
+    const r = await cited({}, "proposed: zod/lib/x.js", { externalCite });
+    expect(r.passed).toBe(true);
+    expect(calls).toBe(0);
   });
 });
 
@@ -394,6 +572,34 @@ describe("runCheck health schema", () => {
     const r = await health({}, `\`\`\`json\n${JSON.stringify(good)}\n\`\`\``);
     expect(r.passed).toBe(false);
     expect(details(r)).toContain("health report: missing file src/a.ts");
+  });
+  it("does not remount a missing scoped path to itself", async () => {
+    const report = { files: [{ path: "src/missing.ts", loc: 1, score: 9, band: "Yellow" }], findings: [], notChecked: [] };
+    const { host } = fakeHost({});
+    const reply = `\`\`\`json\n${JSON.stringify(report)}\n\`\`\``;
+    const r = await runCheck({ check: { schema: "health", healthScope: ["src/missing.ts"] }, input: baseInput({ reply }), host, cwd: "/p" });
+    const bad = code(r, "health_invalid");
+    expect(bad?.detail).toBe("health report: missing file src/missing.ts");
+    expect(bad?.cite).toBeUndefined();
+  });
+  it("adds a did-you-mean hint when a missing report path remounts uniquely", async () => {
+    const full = "packages/evals/src/swebench/main.ts";
+    const short = "swebench/main.ts";
+    const report = {
+      files: [
+        { path: full, loc: 1, score: 9, band: "Yellow" },
+        { path: short, loc: 1, score: 9, band: "Yellow" },
+      ],
+      findings: [],
+      notChecked: [],
+    };
+    const { host } = fakeHost({ [full]: "x" });
+    const reply = `\`\`\`json\n${JSON.stringify(report)}\n\`\`\``;
+    const r = await runCheck({ check: { schema: "health", healthScope: [full] }, input: baseInput({ reply }), host, cwd: "/p" });
+    expect(r.passed).toBe(false);
+    const bad = code(r, "health_invalid");
+    expect(bad?.detail).toBe(`health report: missing file ${short} (did you mean ${full}?)`);
+    expect(bad?.cite).toEqual({ token: short, resolved: full });
   });
   it("fails with zero or two json blocks", async () => {
     expect(details(await health({}, "no block"))).toContain("health report: expected exactly one ```json block, found 0");

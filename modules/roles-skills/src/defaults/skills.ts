@@ -76,7 +76,7 @@ export const DEFAULT_SKILLS: ShippedSkill[] = [
   {
     id: "code-health",
     description: "Score code health (0-10) and list maintainability issues for files, a folder, lines, a function or a code block.",
-    version: 5,
+    version: 6,
     body: `Score existing code health, not diff correctness. Approximates CodeScene; heuristic.
 Scope: file via ReadFile; folder via FindFiles (max 20; skip dependencies, build/generated output; state skips); line ranges via ReadFile; function via Search+ReadFile; code block as given. Score every listed file; folder limit does not apply to lists.
 Measure with CodeMetrics; cite lexical complexity, size, nesting and suppressions; confirm suspect counts by reading. Treat checked-in minified bundles as opaque; flag once, exclude from hotspots.
@@ -85,7 +85,7 @@ Smells: branches >10/>15, function lines >60/>120, file lines >500/>1000, nestin
 Run Search repo-wide for dead symbols and mismatches. Trace producer to consumer through concrete implementations, guards and failure paths. Look for contradictory tests or contracts; distinguish code shape from reachable impact. Check fixture purpose against its consumer. Exclude deliberate faults from product findings, not defects in the harness. Label unproven impact unverified; do not deduct for speculation.
 Project checks: no file scores. Discover gates in CI, manifests and docs across languages: build/package, typecheck, lint/structure, tests/coverage, integration. Run safe local gates once; never skip on an assumed constraint. Scan skips and coverage exclusions. Return files [], findings [], notChecked [], checks [{name, command, status, detail}]; status pass, fail, not run, denied, unavailable or timeout. Distinguish denial from unavailability. RunTerminal only inside a Project checks task; never install, publish or edit source. File audits return checks [] instead.
 Output: "Scope · Mode · Checked · Not checked"; "<unit> — <n>/10 (<band>)"; issues: "path:line | smell | high/med/low | refactor", most severe first. Judge only opened code. Do not edit files. If healthy, say so.
-For reports follow the required JSON contract supplied in the task. Cover every declared file or path:start-end scope. Cite exact workspace-relative paths individually, never abbreviated or joined. Mark verified only on direct evidence.`,
+For reports follow the required JSON contract supplied in the task. Cover every declared file or path:start-end scope. Cite exact workspace-relative paths individually, never abbreviated or joined; write alternatives as "a.ts or b.ts", never "a.ts/b.ts". Mark each suggested new file as "proposed: <path>", one marker per path. Mark verified only on direct evidence.`,
   },
   {
     id: "project-health",

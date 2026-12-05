@@ -115,8 +115,10 @@ describe("code-health skill", () => {
     expect(body()).toContain("required JSON contract supplied in the task");
     expect(body()).toContain("declared file or path:start-end scope");
   });
-  it("ships version 5 with cross-file search, band cap, leak/security smells, opaque bundles and multi-gate checks", () => {
-    expect(shippedSkill("code-health")!.version).toBe(5);
+  it("ships version 6 with citation-path guidance, cross-file search, band cap, leak/security smells, opaque bundles and multi-gate checks", () => {
+    expect(shippedSkill("code-health")!.version).toBe(6);
+    expect(body()).toContain('write alternatives as "a.ts or b.ts", never "a.ts/b.ts"');
+    expect(body()).toContain('Mark each suggested new file as "proposed: <path>", one marker per path');
     expect(body()).toContain("Run Search repo-wide");
     expect(body()).toContain("Yellow (<=9.4)");
     expect(body()).toContain("unremoved listeners");

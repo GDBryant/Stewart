@@ -16,6 +16,7 @@ The chat bar (next to **New chat** and **History**) has a toggle labelled **Bypa
 
 - `EDITS` — `WriteFile`, `EditFile` (previews `ToolPreview.FileChange`)
 - `COMMANDS` — `RunTerminal` (previews `ToolPreview.Command`)
+- `EXTERNAL_CITES` — verification-time approval for citations resolved outside the tracked project tree (`node_modules` or configured `readRoots`); the prompt names the resolved absolute path and the cited token
 - `OTHER` — future approval tools that declare `ToolPreview.Other`; a null or unknown preview is never bypassed
 
 ## Effective rule

@@ -4,7 +4,7 @@ import { agentContext, eligibleChain, effectiveEffort } from "@stewart/roles-ski
 import { maybeDivert } from "./divert.js";
 import { heavyFirst } from "./heavyAgent.js";
 import { engineFor as defaultEngineFor, type EngineTurn } from "@stewart/engines";
-import { failureText, healthRepairInstruction, type Baseline, type CheckResult } from "@stewart/tasks";
+import { failureText, type Baseline } from "@stewart/tasks";
 import { ToolRegistry } from "@stewart/tools";
 import { abortRace, AbortedRun, err, lastReply, newTaskState, type FinishReason, type TaskState } from "./turnState.js";
 import { evBase, onEvent } from "./taskEvents.js";
@@ -12,7 +12,8 @@ import { handoverText } from "./handover.js";
 import { cliPolicyGate, policyFailed } from "./policyGate.js";
 import { screenCanonical, screenSystemText } from "./policyScreen.js";
 import { verify } from "./taskVerify.js";
-import type { Ctx, TaskDeps, TaskResult, TaskSpec, Verify } from "./taskTypes.js";
+import { citeHint, repairPlan } from "./citeRepair.js";
+import type { Ctx, TaskDeps, TaskResult, TaskSpec } from "./taskTypes.js";
 
 /** Turn budgets at or above this run until the model finishes (no cap, no budget notes). */
 export const UNBOUNDED_TURNS = 1000;
@@ -84,14 +85,9 @@ async function attempt(c: Ctx, agent: AgentDef, repair = false, effort?: Effort)
 
 function escalate(c: Ctx, next: AgentDef, divert = false): void {
   const { spec, deps, ts } = c;
-  spec.transcript.push({ role: "user", content: handoverText(c.st.prev!.id, spec.goal, ts.tried, ts.error ?? "unknown") });
+  spec.transcript.push({ role: "user", content: handoverText(c.st.prev!.id, spec.goal, ts.tried, ts.error ?? "unknown") + (ts.citeHint ? `\n${ts.citeHint}` : "") });
   const reason = divert ? "loop_guard_divert" : ts.reason === "stop" || !ts.reason ? "check_failed" : ts.reason;
   deps.bus.emit({ kind: "run.escalated", runId: spec.runId, ...(spec.taskId ? { taskId: spec.taskId } : {}), roleId: spec.role.id, from: c.st.prev!.id, to: next.id, reason });
-}
-
-function formatRepairable(res: CheckResult): boolean {
-  const failed = res.evidence.filter((e) => !e.ok);
-  return failed.length > 0 && failed.every((e) => e.code === "health_invalid" && !e.detail.includes("missing file") && !e.detail.includes("scope not covered"));
 }
 
 function result(c: Ctx, baseline: Baseline, status: TaskResult["status"]): TaskResult {
@@ -109,12 +105,8 @@ function result(c: Ctx, baseline: Baseline, status: TaskResult["status"]): TaskR
   };
 }
 
-function canRepair(spec: TaskSpec, ts: TaskState, last: Verify | undefined): boolean {
-  return !ts.repairAttempted && spec.needs?.schema === "health" && last !== undefined && formatRepairable(last.res);
-}
-
 async function repairResult(c: Ctx, baseline: Baseline): Promise<"done" | "cancelled" | false> {
-  const { spec, ts } = c;
+  const { spec, deps, ts } = c;
   if (ts.reason === "cancelled" || spec.run.costCapped) return "cancelled";
   if (ts.reason !== "stop") {
     if (!ts.error) ts.error = ts.reason;
@@ -123,17 +115,20 @@ async function repairResult(c: Ctx, baseline: Baseline): Promise<"done" | "cance
   c.st.last = await verify(c, baseline);
   if (c.st.last.res.passed) return "done";
   ts.error = failureText(c.st.last.res);
+  ts.citeHint = citeHint(c.st.last.res, deps.paths.base);
   return false;
 }
 
-async function repairHealth(c: Ctx, baseline: Baseline, agent: AgentDef): Promise<"done" | "cancelled" | false> {
+async function repair(c: Ctx, baseline: Baseline, agent: AgentDef): Promise<"done" | "cancelled" | false> {
   const { spec, deps, ts } = c;
-  if (!canRepair(spec, ts, c.st.last)) return false;
+  const plan = !ts.repairAttempted && c.st.last ? repairPlan(c.st.last.res, spec.needs?.schema === "health", ts.citeHint, ts.error ?? "invalid report") : null;
+  if (!plan) return false;
   ts.repairAttempted = true;
-  deps.bus.emit({ kind: "task.repair", ...evBase(spec), reason: "health report format" });
-  spec.transcript.push({ role: "user", content: healthRepairInstruction(ts.error ?? "invalid report") });
+  deps.bus.emit({ kind: "task.repair", ...evBase(spec), reason: plan.reason });
+  spec.transcript.push({ role: "user", content: plan.instruction });
   ts.reason = "" as FinishReason;
   ts.error = undefined;
+  ts.citeHint = undefined;
   await attempt(c, agent, true);
   return await repairResult(c, baseline);
 }
@@ -183,6 +178,7 @@ async function tryAgent(c: Ctx, baseline: Baseline, p: Pending): Promise<{ r?: T
   if (c.st.prev) escalate(c, p.agent, p.divert);
   ts.reason = "" as FinishReason;
   ts.error = undefined;
+  ts.citeHint = undefined;
   await attempt(c, p.agent, false, p.effort);
   c.st.agent = p.agent;
   if (ts.reason === "cancelled" || spec.run.costCapped) return { r: result(c, baseline, "cancelled") };
@@ -193,7 +189,8 @@ async function tryAgent(c: Ctx, baseline: Baseline, p: Pending): Promise<{ r?: T
   c.st.last = await verify(c, baseline);
   if (c.st.last.res.passed) return { r: result(c, baseline, "done") };
   ts.error = failureText(c.st.last.res);
-  const repaired = await repairHealth(c, baseline, p.agent);
+  ts.citeHint = citeHint(c.st.last.res, c.deps.paths.base);
+  const repaired = await repair(c, baseline, p.agent);
   if (repaired === "done" || repaired === "cancelled") return { r: result(c, baseline, repaired) };
   return {};
 }

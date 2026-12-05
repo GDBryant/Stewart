@@ -23,6 +23,7 @@ Cross-IDE AI assistant (v2 rebuild): shared TS core, VS Code + JetBrains hosts, 
 ## References
 
 Active plans:
+- Atlassian integration (proposed, revised 2026-12-05): `docs/ATLASSIAN_INTEGRATION_PLAN.md` — Jira/Confluence Cloud access via API token (Basic auth; browser SSO deferred: Atlassian 3LO needs a client secret); `@stewart/atlassian` module (layer 6) + lead-only `jira_*`/`confluence_*` tools, writes gated per issue under `ATLASSIAN:<KEY>`; Settings → Integrations card; `atlassian_connect` tool for the "no access → prompt → connect" flow; `atlassian-plan` skill so a referenced Jira issue becomes a milestone plan; buildable spec: `docs/ATLASSIAN_INTEGRATION_DESIGN.md`.
 - ACP channel plan (proposed): `docs/ACP_CHANNEL_PLAN.md` — generic Agent Client Protocol channel/engine (`devin acp` first target); spike questions, file checklist, test plan.
 - Secret policy refactor (built, gaps open): `docs/SECRET_POLICY_REFACTOR_PLAN.md` — line-level redaction, persistent agent context, detector overhaul; buildable design spec: `docs/SECRET_POLICY_DESIGN.md`.
 
@@ -52,6 +53,7 @@ Active plans:
 - Removal cascade (implemented): `docs/archived_v3/REMOVAL_CASCADE_PLAN_2026-11-23.md` — channel removal removes its agents, agent removal resets bound roles (promote surviving secondary), Settings id rename re-points references; `config.set` cascade, wizard, inline confirm, tests (see ARCHITECTURE_NOW §3i).
 - Deep-thinking divert plan (implemented): `docs/archived_v3/DEEP_THINK_DIVERT_PLAN_2026-11-24.md` — end-to-end `effort`, capability-aware loop-guard divert, `settings.escalation`, wizard Deep thinking step; as-built in ARCHITECTURE_NOW §§3a/3b/5.
 - Native loop split plan (implemented): `docs/archived_v3/NATIVE_LOOP_SPLIT_PLAN.md` — `nativeLoop.ts` split into `nativeModel` / `nativeToolExec` / `nativeBudget` / orchestration; as-built in ARCHITECTURE_NOW §3.
+- Citation path policy plan (implemented): `docs/archived_v3/CITATION_PATH_POLICY_PLAN.md` — `cites` check false positives (enumeration, short-forms, JSON free-text) + path policy for out-of-project citations: enumeration split, short-form/remount auto-fix, `proposed:` markers, `project-root` context injection in targeted repair, `EXTERNAL_CITES` approval gate for external paths; buildable spec: `docs/archived_v3/CITATION_PATH_POLICY_DESIGN.md`.
 - Sidecar self-heal plan (implemented): `docs/archived_v3/SIDECAR_SELF_HEAL_PLAN_2026-11-25.md` — JetBrains "Sidecar not running": Node 22 resolve/download, `sidecar.ready` late bootstrap, `STEWART_NODE`; as-built in ARCHITECTURE_NOW §1.
 - Mid-run guidance plan (implemented): `docs/archived_v3/MID_RUN_GUIDANCE_PLAN.md` — `Enter` steers the active run (`chat.steer`), `Ctrl+Enter` queues a follow-up turn.
 - Harness efficiency plan (built E1–E7, E7 re-probe not built; replay measurement pending): `docs/archived_v3/HARNESS_EFFICIENCY_PLAN.md` — reasoning control for openai-compatible channels, compaction fit/hysteresis, window-aware tool caps, re-read guard, exploration nudges, heavyAgent; from `docs/investigations/SLOW_RUNS_2026-11-25.md`; as-built in ARCHITECTURE_NOW §3j.

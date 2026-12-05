@@ -1,6 +1,7 @@
 import type { ChatMessage } from "@stewart/kernel";
 import type { WriteRecord } from "@stewart/engines";
 import type { Baseline, CheckResult } from "@stewart/tasks";
+import { Grants } from "@stewart/permissions";
 import type { Tried } from "./handover.js";
 
 /** One contract command: argv run at verify time; `approved` commands skip the permission gate. */
@@ -28,6 +29,8 @@ export interface RunState {
   engineContext?: { inputTokens?: number; windowTokens?: number };
   /** Set once the loop-guard divert fires; the divert is allowed at most once per run. */
   divertUsed?: boolean;
+  /** Per-run permission grants shared by the lead and delegated children. */
+  grants?: Grants;
   /** Mid-run user guidance accepted but not yet drained into the transcript (lead task only). */
   steers: { text: string; images?: string[] }[];
   /** Stamped per attempt from the live engine's caps; undefined = not yet known (treated as steerable). */
@@ -41,6 +44,10 @@ export interface TaskState {
   reads: number;
   reason: FinishReason;
   error?: string;
+  /** project-root + remount hints from the last failed verify; cleared with `error` at each attempt start. */
+  citeHint?: string;
+  /** Per-task memo of external citation approval decisions keyed by resolved absolute path. */
+  externalCites?: Map<string, "allow" | "deny">;
   repairAttempted?: boolean;
   /** Turn budget of the latest attempt (1 for a repair). */
   maxTurns?: number;
@@ -59,7 +66,13 @@ export function closeOpenCalls(transcript: ChatMessage[]): void {
 }
 
 export function newRunState(): RunState {
-  return { controller: new AbortController(), seq: 0, accrued: 0, costCapped: false, steers: [] };
+  return { controller: new AbortController(), seq: 0, accrued: 0, costCapped: false, grants: new Grants(), steers: [] };
+}
+
+/** The run's shared grant set; older tests and embedded hosts may construct RunState without one. */
+export function runGrants(run: RunState): Grants {
+  run.grants ??= new Grants();
+  return run.grants;
 }
 
 /** Thrown by abortRace when the run's signal fires before the awaited work settles. */
