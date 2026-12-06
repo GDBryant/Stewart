@@ -54,6 +54,7 @@ async function rig(models: string[] = ["m1", "m2", "m3", "m4"]) {
     cfg: { id: "c1", type: "ollama" },
     listModels: async () => models,
     priceList: async () => undefined,
+    probeCaps: async () => ({}),
   } as unknown as ManagedChannel;
   vi.spyOn(core.channelService, "get").mockImplementation((id) => (id === "c1" ? managed : undefined));
   const panel = {
@@ -82,7 +83,15 @@ async function rig(models: string[] = ["m1", "m2", "m3", "m4"]) {
   };
   const refreshResults = () => posted.filter((m) => m.type === "models.refresh.result");
   const agentIds = () => (store.state.config?.summary.agents ?? []).map((a) => a.id);
-  return { core, layer, writes, posted, store, drain, nextQuestion, refreshResults, agentIds };
+  const r: ReturnType<typeof rig> & { skipRequalify: () => Promise<void> } = {
+    core, layer, writes, posted, store, drain, nextQuestion, refreshResults, agentIds,
+  } as never;
+  /** Answer the refresh's optional re-qualify offer with Skip (the suites are not under test here). */
+  r.skipRequalify = async () => {
+    const q = await nextQuestion("Re-qualify");
+    store.answer(q.questionId, "Skip");
+  };
+  return r;
 }
 
 async function settleRefresh(r: Awaited<ReturnType<typeof rig>>) {
@@ -103,6 +112,7 @@ describe("webview -> dispatcher -> route -> core models.refresh", () => {
     r.store.answer((await r.nextQuestion("'m2'")).questionId, "Add");
     r.store.answer((await r.nextQuestion("'m3'")).questionId, "Skip");
     r.store.answer((await r.nextQuestion("'m4'")).questionId, "Add");
+    await r.skipRequalify();
     await settleRefresh(r);
     expect(itemIds(r.layer["agents.yaml"])).toEqual(["a1", "c1-m2", "c1-m4"]);
     expect(r.agentIds()).toEqual(["a1", "c1-m2", "c1-m4"]);
@@ -112,6 +122,7 @@ describe("webview -> dispatcher -> route -> core models.refresh", () => {
 
     r.store.refreshModels();
     r.store.answer((await r.nextQuestion("'m3'")).questionId, "Skip");
+    await r.skipRequalify();
     await settleRefresh(r);
     expect(r.refreshResults().at(-1)).toMatchObject({ ok: true, added: [] });
     expect(r.store.state.refreshSummary).toBe("models refresh: agents up to date");
@@ -122,13 +133,14 @@ describe("webview -> dispatcher -> route -> core models.refresh", () => {
     r.writes.fail = true;
     r.store.refreshModels();
     r.store.answer((await r.nextQuestion("3 new models")).questionId, "Add all");
-    await settleRefresh(r);
+    await settleRefresh(r); // write fails before the re-qualify offer is ever reached
     expect(r.refreshResults().at(-1)).toEqual({ type: "models.refresh.result", ok: false, error: "write failed" });
     expect(itemIds(r.layer["agents.yaml"])).toEqual(["a1"]);
 
     r.writes.fail = false;
     r.store.refreshModels();
     r.store.answer((await r.nextQuestion("3 new models")).questionId, "Add all");
+    await r.skipRequalify();
     await settleRefresh(r);
     expect(r.refreshResults().at(-1)).toMatchObject({ ok: true, added: ["c1-m2", "c1-m3", "c1-m4"] });
     expect(itemIds(r.layer["agents.yaml"])).toEqual(["a1", "c1-m2", "c1-m3", "c1-m4"]);

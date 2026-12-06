@@ -1,4 +1,6 @@
-import type { AgentDef, RoleDef } from "@stewart/config";
+import type { AgentDef, ChannelDef, RoleDef } from "@stewart/config";
+import { capsFor } from "@stewart/models";
+import { CONFORMANCE_VERSION } from "./conformanceShared.js";
 
 /** A channel that answered listModels; `models` already includes its `extraModels`. */
 export interface ListedChannel {
@@ -47,6 +49,39 @@ export function diffModels(agents: AgentDef[], roles: RoleDef[], listed: ListedC
     }
   }
   return { added, gone };
+}
+
+/** One model's capabilities as a cheap probe should refresh them. */
+export interface CapPair {
+  channel: string;
+  model: string;
+}
+
+/**
+ * The (channel, model) pairs needing a cheap caps probe during refresh: agents on reachable channels
+ * whose model is still listed (extraModels already merged into `listed`), deduped in first-seen order.
+ */
+export function planRefreshCaps(agents: AgentDef[], listed: ListedChannel[]): CapPair[] {
+  const listedByChannel = new Map(listed.map((c) => [c.id, new Set(c.models)]));
+  const seen = new Set<string>();
+  const pairs: CapPair[] = [];
+  for (const a of agents) {
+    if (!listedByChannel.get(a.channel)?.has(a.model)) continue;
+    const key = `${a.channel}:${a.model}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pairs.push({ channel: a.channel, model: a.model });
+  }
+  return pairs;
+}
+
+/**
+ * Staleness of a model's qualification record for re-qualification: no agent record, a failed one,
+ * or one stamped with an older conformance suite version. The record date is deliberately not part of it.
+ */
+export function staleWhen(ch: ChannelDef, model: string): boolean {
+  const q = capsFor(ch, model).qualified?.agent;
+  return q === undefined || q.passed !== true || q.version < CONFORMANCE_VERSION;
 }
 
 function boundRoles(roles: RoleDef[], agentId: string): string[] {

@@ -71,3 +71,22 @@ export function capsFor(source: CapsSource | undefined, model: string): ModelCap
 export function isCosting(agent: { billing?: string }): boolean {
   return agent.billing === "reported" || agent.billing === "priced" || agent.billing === undefined;
 }
+
+/**
+ * Set the model's caps record on a `CapsSource` (a channel config or definition), merging the new
+ * fields under the existing record: any recorded field (user-set or an earlier probe) wins, new
+ * fields fill gaps. The `qualified` record always survives (probes never report it). Returns true
+ * when anything changed; a no-op keeps the record untouched (and absent when it was absent).
+ */
+export function mergeCapsRecord(source: CapsSource | undefined, model: string, newCaps: Partial<ModelCaps>): boolean {
+  if (!source) return false;
+  const next: Partial<ModelCaps> = { ...userCaps(source, model) };
+  let changed = false;
+  for (const [k, v] of Object.entries(newCaps)) {
+    if (v === undefined || (next as Record<string, unknown>)[k] !== undefined) continue;
+    (next as Record<string, unknown>)[k] = v;
+    changed = true;
+  }
+  if (changed) (source.modelCaps ??= {})[model] = next;
+  return changed;
+}

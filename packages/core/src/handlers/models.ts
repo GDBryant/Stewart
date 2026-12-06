@@ -1,9 +1,11 @@
 import { counterIds, errorMessage } from "@stewart/kernel";
 import { questionPrompt } from "@stewart/interaction";
 import type { AgentDef, ChannelDef } from "@stewart/config";
-import { applyDecisions, diffModels, mintAgent, type AddedModel, type GoneAgent, type ListedChannel, type SyncDocs } from "@stewart/setup";
+import { applyDecisions, diffModels, mintAgent, planRefreshCaps, staleWhen, type AddedModel, type GoneAgent, type ListedChannel, type SyncDocs } from "@stewart/setup";
 import type { CoreCtx, ProjectCtx } from "./types.js";
 import { reprobeWindows } from "./modelsReprobe.js";
+import { refreshCaps } from "./modelsCaps.js";
+import { persistQualified, runSuites } from "./qualify.js";
 import { catalogFor, docItems, writeItems } from "./util.js";
 
 /** One enabled channel's refresh discovery result; `error` set = unreachable. */
@@ -43,6 +45,10 @@ async function runModelsRefresh(core: CoreCtx, ctx: ProjectCtx, projectId: strin
     await applyToConfig(core, ctx, d);
     await core.reload(projectId);
   }
+  const listed = reachableListed(probes);
+  const capsUpdated = (await refreshCaps(core, ctx, planRefreshCaps(ctx.config.agents, listed))).map((c) => `${c.channel}:${c.model}`);
+  const requalified = await requalifyStale(core, ctx, listed, ask);
+  if (capsUpdated.length > 0 || requalified.length > 0) await core.reload(projectId);
   return {
     ok: true,
     added: d.add.map((a) => a.id),
@@ -51,7 +57,46 @@ async function runModelsRefresh(core: CoreCtx, ctx: ProjectCtx, projectId: strin
     removedChannels: [...d.removeChannels],
     unreachable: unreachableIds(probes),
     reprobed,
+    capsUpdated,
+    requalified,
   };
+}
+
+/** The reachable channels with their listed models, as the pure sync helpers take them. */
+function reachableListed(probes: ChannelProbe[]): { id: string; type: string; models: string[] }[] {
+  return probes.filter((p) => p.models).map((p) => ({ id: p.def.id, type: p.def.type, models: p.models! }));
+}
+
+/**
+ * Re-qualification offer: agents whose model on a reachable channel has a stale qualification record
+ * (missing, failed, or older conformance version). On yes, run the suites and persist per model;
+ * a model counts as requalified when the new agent record passes.
+ */
+async function requalifyStale(core: CoreCtx, ctx: ProjectCtx, listed: { id: string; type: string; models: string[] }[], ask: Ask): Promise<string[]> {
+  const listedByChannel = new Map(listed.map((c) => [c.id, new Set(c.models)]));
+  const stale = ctx.config.agents.filter((a) => {
+    const ch = ctx.config.channels.find((c) => c.id === a.channel);
+    return ch !== undefined && listedByChannel.get(a.channel)?.has(a.model) === true && staleWhen(ch, a.model);
+  });
+  if (!stale.length) return [];
+  const names = [...new Set(stale.map((a) => a.id))].join(", ");
+  const ans = await ask(`Re-qualify ${stale.length} agent${stale.length === 1 ? "" : "s"} (${names}) whose qualification is stale? Runs the tools and function suites — several requests per agent.`, ["Re-qualify all", "Skip"]);
+  if (ans !== "Re-qualify all") return [];
+  const done = new Set<string>();
+  const requalified: string[] = [];
+  for (const a of stale) {
+    const key = `${a.channel}:${a.model}`;
+    if (done.has(key)) continue;
+    done.add(key);
+    try {
+      const q = await runSuites(core, ctx, a.channel, a.model);
+      await persistQualified(core, ctx, { channel: a.channel, model: a.model }, q);
+      if (q.agent?.passed === true) requalified.push(a.id);
+    } catch {
+      // one failing suite must not abort the rest
+    }
+  }
+  return requalified;
 }
 
 /** listModels per enabled channel, in parallel; per-channel failures are captured, never thrown. */

@@ -95,6 +95,27 @@ function AgentBadges({ item, ch, channels, caps }: { item: AgentSummary; ch: Cha
 const qualPass = (q: { passed: boolean; version?: number } | undefined): boolean | undefined =>
   q === undefined ? undefined : q.passed === true && (q.version ?? 2) >= 2;
 
+/**
+ * The (channel, model) pairs of agents whose stored qualification is stale — no passing current-version
+ * record (missing, failed, or older suite version), mirroring the core refresh's staleness rule.
+ * Deduped, first-seen order.
+ */
+export function staleAgentPairs(agents: AgentSummary[], channels: ChannelSummary[]): { channel: string; model: string }[] {
+  const out: { channel: string; model: string }[] = [];
+  const seen = new Set<string>();
+  for (const a of agents) {
+    const caps = channels.find((c) => c.id === a.channel)?.modelCaps?.[a.model] as Record<string, unknown> | undefined;
+    const agent = (caps?.qualified as { agent?: { passed: boolean; version?: number } } | undefined)?.agent;
+    if (qualPass(agent) === true) continue; // fresh
+    const key = `${a.channel}:${a.model}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push({ channel: a.channel, model: a.model });
+    }
+  }
+  return out;
+}
+
 function QualStatus({ qual }: { qual: { agent?: { passed: boolean; version?: number; detail?: string }; function?: { passed: boolean; version?: number; detail?: string }; error?: string } | undefined }) {
   if (!qual) return null;
   if (qual.error) return <span class="fail">✗ {qual.error}</span>;

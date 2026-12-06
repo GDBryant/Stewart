@@ -61,6 +61,22 @@ describe("models refresh", () => {
     expect(store.state.refreshSummary).toBe("models refresh: agents up to date");
   });
 
+  it("summarizes caps refreshes and re-qualifications, in order after the windows", () => {
+    const { bridge, store } = mk();
+    store.refreshModels();
+    act(() =>
+      bridge.inbound({ type: "models.refresh.result", ok: true, reprobed: ["a1"], capsUpdated: ["c1:m1", "c1:m2"], requalified: ["a1"] }),
+    );
+    expect(store.state.refreshSummary).toBe("models refresh: 1 larger window, 2 caps refreshed, 1 re-qualified");
+  });
+
+  it("omits the caps/re-qualified parts when empty", () => {
+    const { bridge, store } = mk();
+    store.refreshModels();
+    act(() => bridge.inbound({ type: "models.refresh.result", ok: true, capsUpdated: [], requalified: [] }));
+    expect(store.state.refreshSummary).toBe("models refresh: agents up to date");
+  });
+
   it("reports failure on lastError and unlatches", () => {
     const { bridge, store } = mk();
     store.refreshModels();

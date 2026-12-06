@@ -62,6 +62,7 @@ describe("protocol", () => {
     expect(METHODS).toContain("history.delete");
     expect(METHODS).toContain("slash.list");
     expect(METHODS).toContain("channel.probe");
+    expect(METHODS).toContain("models.refresh");
     expect(METHODS).toContain("setup.probe.start");
     expect(METHODS).toContain("setup.probe.status");
     expect(METHODS).toContain("setup.probe.cancel");
@@ -72,7 +73,7 @@ describe("protocol", () => {
     expect(METHODS).toContain("integrations.atlassian.connect");
     expect(METHODS).toContain("integrations.atlassian.disconnect");
     expect(METHODS).toContain("integrations.atlassian.readEnv");
-    expect(METHODS.length).toBe(47);
+    expect(METHODS.length).toBe(48);
   });
 
   it("exports the guidance marker shared by session persistence and webview rendering", () => {

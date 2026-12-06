@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CAPS, capsFor, userCaps } from "../src/api.js";
+import { DEFAULT_CAPS, capsFor, mergeCapsRecord, userCaps } from "../src/api.js";
 
 describe("userCaps", () => {
   it("returns the user's fields for the model and nothing else", () => {
@@ -30,5 +30,34 @@ describe("capsFor", () => {
   it("does not mutate DEFAULT_CAPS", () => {
     capsFor({ modelCaps: { m: { vision: true } } }, "m");
     expect(DEFAULT_CAPS.vision).toBe(false);
+  });
+});
+
+describe("mergeCapsRecord", () => {
+  it("fills gaps under the recorded record; a recorded value (user-set or probed) wins", () => {
+    const src = { modelCaps: { m: { vision: true, tools: "unknown" } } };
+    expect(mergeCapsRecord(src, "m", { vision: true, tools: "native", contextTokens: 8192 })).toBe(true);
+    expect(userCaps(src, "m")).toEqual({ vision: true, tools: "unknown", contextTokens: 8192 });
+  });
+  it("returns false and leaves the record absent when nothing new is settable", () => {
+    const src = { modelCaps: { m: { vision: true } } };
+    expect(mergeCapsRecord(src, "m", { vision: false, numCtx: undefined })).toBe(false);
+    expect(userCaps(src, "m")).toEqual({ vision: true });
+    expect("numCtx" in userCaps(src, "m")).toBe(false);
+  });
+  it("creates the record for a new model and does not mutate its inputs", () => {
+    const src = {};
+    const probe = { tools: "native" as const };
+    expect(mergeCapsRecord(src, "m", probe)).toBe(true);
+    expect(userCaps(src, "m")).toEqual({ tools: "native" });
+    expect(probe).toEqual({ tools: "native" });
+  });
+  it("always preserves a recorded `qualified` record (probes never report it)", () => {
+    const src = { modelCaps: { m: { qualified: { agent: { passed: true, at: 1, version: 2 } } } } };
+    expect(mergeCapsRecord(src, "m", { tools: "native" })).toBe(true);
+    expect(userCaps(src, "m").qualified).toEqual({ agent: { passed: true, at: 1, version: 2 } });
+  });
+  it("is a no-op for a missing source", () => {
+    expect(mergeCapsRecord(undefined, "m", { tools: "native" })).toBe(false);
   });
 });

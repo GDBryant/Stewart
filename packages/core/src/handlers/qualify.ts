@@ -24,7 +24,7 @@ export function engineOf(core: CoreCtx, channelType: string): Engine {
   return core.deps.engineFor?.(channelType) ?? engineFor(channelType);
 }
 
-async function runSuites(core: CoreCtx, ctx: ProjectCtx, channelId: string, model: string): Promise<QualifiedMap> {
+export async function runSuites(core: CoreCtx, ctx: ProjectCtx, channelId: string, model: string): Promise<QualifiedMap> {
   const mc = core.channelService.get(channelId);
   const ch = ctx.config.channels.find((c) => c.id === channelId);
   if (!mc || !ch) throw new Error(`unknown channel '${channelId}'`);

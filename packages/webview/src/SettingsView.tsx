@@ -10,7 +10,7 @@ import { ItemsSection } from "./items.js";
 import { removalImpact } from "./removalImpact.js";
 import { ChannelExtra } from "./channelExtra.js";
 import { ChannelDot, channelColor } from "./channelColors.js";
-import { AgentExtra } from "./agentExtra.js";
+import { AgentExtra, staleAgentPairs } from "./agentExtra.js";
 import { RolesSection } from "./rolesSection.js";
 import { SkillsSection } from "./skillsSection.js";
 import { SecuritySection } from "./securitySection.js";
@@ -142,6 +142,25 @@ interface TabData {
   settings: SettingsSummary;
 }
 
+/** Above the agent list: re-run the (expensive) tools/context qualification suites for every agent with a stale record. */
+function AgentsBulkBar({ store, channels, agents }: { store: Store; channels: ChannelSummary[]; agents: AgentSummary[] }) {
+  const stale = staleAgentPairs(agents, channels);
+  const busy = store.state.qualBusy ?? false;
+  if (!stale.length) return null;
+  return (
+    <div class="row">
+      <button
+        class="small"
+        disabled={busy}
+        title="Runs the tools and function qualification suites for each of these agents — several model requests each"
+        onClick={() => store.requalifyAll(stale)}
+      >
+        {busy ? `Re-qualifying ${store.state.qualRemaining ?? 0} of ${stale.length}…` : `Re-qualify ${stale.length} stale agent${stale.length === 1 ? "" : "s"}`}
+      </button>
+    </div>
+  );
+}
+
 const TAB_VIEWS: Record<SettingsTab, (d: TabData) => ComponentChildren> = {
   channels: ({ store, channels, agents, roles }) => (
     <ItemsSection<ChannelSummary>
@@ -159,17 +178,20 @@ const TAB_VIEWS: Record<SettingsTab, (d: TabData) => ComponentChildren> = {
     />
   ),
   agents: ({ store, channels, agents, roles }) => (
-    <ItemsSection<AgentSummary>
-      title="Agents" file="agents.yaml" items={agents} store={store}
-      fields={AGENT_FIELDS.map((f) => (f.key === "channel" ? { ...f, options: channels.map((c) => c.id) } : f))}
-      modelsFor={(chId) => modelsForChannel(channels, store.state.channelTest, chId)}
-      empty={{ id: "agent", channel: channels[0]?.id ?? "", model: "", effort: "medium" } as AgentSummary}
-      confirmRemove={(i) => {
-        const hit = removalImpact("agent", i.id, agents, roles);
-        return hit.roles.length ? `Remove agent '${i.id}'? Resets roles: ${hit.roles.join(", ")}.` : undefined;
-      }}
-      renderExtra={(i, st) => <AgentExtra item={i} channels={channels} store={st} />}
-    />
+    <>
+      <AgentsBulkBar store={store} channels={channels} agents={agents} />
+      <ItemsSection<AgentSummary>
+        title="Agents" file="agents.yaml" items={agents} store={store}
+        fields={AGENT_FIELDS.map((f) => (f.key === "channel" ? { ...f, options: channels.map((c) => c.id) } : f))}
+        modelsFor={(chId) => modelsForChannel(channels, store.state.channelTest, chId)}
+        empty={{ id: "agent", channel: channels[0]?.id ?? "", model: "", effort: "medium" } as AgentSummary}
+        confirmRemove={(i) => {
+          const hit = removalImpact("agent", i.id, agents, roles);
+          return hit.roles.length ? `Remove agent '${i.id}'? Resets roles: ${hit.roles.join(", ")}.` : undefined;
+        }}
+        renderExtra={(i, st) => <AgentExtra item={i} channels={channels} store={st} />}
+      />
+    </>
   ),
   roles: ({ store, roles, agents, channels, skills }) => (
     <RolesSection store={store} roles={roles} agents={agents} channels={channels} skills={skills} />

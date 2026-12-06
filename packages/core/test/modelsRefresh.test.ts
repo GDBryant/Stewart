@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { fakeHost } from "@stewart/kernel";
+import { fakeHost, streamOf } from "@stewart/kernel";
 import type { ManagedChannel } from "@stewart/channels";
 import type { ConfigLayer, ConfigStore } from "@stewart/config";
 import { Core } from "../src/core.js";
@@ -17,14 +17,22 @@ function memStore(layer: ConfigLayer = {}): { store: ConfigStore; layer: ConfigL
   };
 }
 
+const FRESH_QUAL = `qualified:
+          agent: { passed: true, at: 1, version: 2 }`;
 const CHANNELS_YAML = `version: 1
 items:
   - id: c1
     type: ollama
     enabled: true
+    modelCaps:
+      m1:
+        ${FRESH_QUAL}
   - id: c2
     type: ollama
     enabled: true
+    modelCaps:
+      m9:
+        ${FRESH_QUAL}
 `;
 const AGENTS_YAML = `version: 1
 items:
@@ -46,7 +54,7 @@ items:
     agent: a2
 `;
 
-const mc = (id: string, impl: { list?: () => Promise<string[]>; failOnce?: boolean }): ManagedChannel => {
+const mc = (id: string, impl: { list?: () => Promise<string[]>; failOnce?: boolean; caps?: () => Promise<Record<string, unknown>> }): ManagedChannel => {
   let failed = false;
   return {
     cfg: { id, type: "ollama" },
@@ -58,6 +66,7 @@ const mc = (id: string, impl: { list?: () => Promise<string[]>; failOnce?: boole
       return impl.list ? impl.list() : Promise.reject(new Error("conn refused"));
     },
     priceList: async () => undefined,
+    probeCaps: impl.caps ?? (async () => ({})),
   } as unknown as ManagedChannel;
 };
 
@@ -91,8 +100,9 @@ async function rig(opts: { channels?: ConfigLayer; models?: Record<string, Manag
   const questions: string[] = [];
   let answers: (string | "withdrawn")[] = [];
   vi.spyOn(ctx.interaction, "ask").mockImplementation(async (prompt) => {
-    questions.push(prompt.kind === "question" ? prompt.question : "?");
+    if (prompt.kind === "question") questions.push(prompt.question);
     const next = answers.shift();
+    // A queued reply is an option; the fallback is the keep-safe one.
     return next === undefined || next === "withdrawn" ? { kind: "withdrawn" as const, reason: "cancel" as const } : { kind: "answered" as const, value: next };
   });
   return { core, layer, questions, answer: (a) => (answers = a) };
@@ -101,19 +111,29 @@ async function rig(opts: { channels?: ConfigLayer; models?: Record<string, Manag
 const itemsOf = (layer: ConfigLayer, file: string): Record<string, unknown>[] => ((parseYaml(layer[file] ?? "") as { items?: Record<string, unknown>[] } | null)?.items ?? []);
 const refresh = (core: Core) => core.dispatch("models.refresh", { projectId: "p" }) as Promise<{ ok: boolean; error?: string; added?: string[]; removed?: string[]; unreachable?: string[] }>;
 
-const FLOOR_CHANNELS = CHANNELS_YAML.replace("id: c1\n    type: ollama\n    enabled: true", `id: c1
+const FLOOR_CHANNELS = `version: 1
+items:
+  - id: c1
     type: ollama
     enabled: true
     modelCaps:
       m1:
         qualified:
-          agent: { passed: true, at: 1, version: 2, context: 32000 }`);
+          agent: { passed: true, at: 1, version: 2, context: 32000 }
+  - id: c2
+    type: ollama
+    enabled: true
+    modelCaps:
+      m9:
+        ${FRESH_QUAL}
+`;
 
 function probeChannel(id: string, text: string, usageIn: number): ManagedChannel {
   const base = mc(id, { list: async () => (id === "c1" ? ["m1"] : ["m9"]) });
   return {
     ...base,
     cfg: { id, type: "ollama", modelCaps: {} },
+    probeCaps: async () => ({}),
     chat: async function* () {
       yield { kind: "text", text };
       yield { kind: "done", usage: { in: usageIn, out: 1 } };
@@ -146,6 +166,212 @@ describe("models.refresh window re-probe", () => {
     const none = await rig({ models: { c1: mc("c1", { list: async () => ["m1"] }), c2: mc("c2", { list: async () => ["m9"] }) } });
     expect(await refresh(none.core)).toMatchObject({ ok: true, reprobed: [] });
     expect(none.questions).toHaveLength(0);
+  });
+});
+
+/** Answer every refresh question with a scripted value (default: the keep-safe "Keep"). */
+const mockAsk = (core: Core, answer: (q: string) => string = () => "Keep"): void => {
+  vi.spyOn(core.ctx("p").interaction, "ask").mockImplementation(async (prompt) => ({
+    kind: "answered" as const,
+    value: prompt.kind === "question" ? answer(prompt.question) : "Keep",
+  }));
+};
+
+/**
+ * URL-routed fetcher (parallel `/api/tags` calls per channel can't be scripted positionally):
+ * `/api/tags` → the list, `/api/show` → the caps body, anything else → `{}`.
+ */
+const baseChat = (list: string[], show: string): import("@stewart/kernel").Fetcher => {
+  const tags = JSON.stringify({ models: list.map((n) => ({ name: n })) });
+  const fetcher: import("@stewart/kernel").Fetcher = async (url) => {
+    const body = url.includes("/api/tags") ? tags : url.includes("/api/show") ? show : "{}";
+    return { status: 200, headers: {}, body: streamOf([body]) };
+  };
+  return fetcher;
+};
+
+const ollamaLine = (o: { content?: string; tool?: string; args?: Record<string, unknown>; usageIn?: number }) =>
+  JSON.stringify({
+    message: {
+      content: o.content ?? "",
+      ...(o.tool ? { tool_calls: [{ function: { name: o.tool, arguments: o.args ?? {} } }] } : {}),
+    },
+    done: true,
+    ...(o.usageIn !== undefined ? { prompt_eval_count: o.usageIn, eval_count: 1 } : {}),
+  });
+
+/**
+ * Suite fetcher: `/api/tags` → list, `/api/show` → `{}`, `/api/chat` routed by the request body
+ * (the agent and function suites run in parallel, so order can't be scripted): a format-constrained
+ * request is the function suite, an oversized prompt is the window probe, the rest are agent-suite
+ * calls answered in the fixed ReadFile→EditFile→RunTerminal→text order.
+ */
+function suiteFetcher(list: string[]): { fetcher: import("@stewart/kernel").Fetcher; calls: { url: string; body?: string }[] } {
+  const tags = JSON.stringify({ models: list.map((n) => ({ name: n })) });
+  let n = 0;
+  const calls: { url: string; body?: string }[] = [];
+  const fetcher: import("@stewart/kernel").Fetcher = async (url, init) => {
+    calls.push({ url, body: init.body });
+    if (url.includes("/api/tags")) return { status: 200, headers: {}, body: streamOf([tags]) };
+    if (url.includes("/api/show")) return { status: 200, headers: {}, body: streamOf(["{}"]) };
+    const body = String(init.body ?? "");
+    let line: string;
+    // Route by the prompt: the window probe is oversized; the agent suite's prompt names the todo
+    // file (the function suite's does not) — the agent tools list embeds the "sum" schema, so a
+    // schema check can't tell the two suites apart.
+    if (body.length > 80_000) line = ollamaLine({ content: "quillfeather", usageIn: 30_000 });
+    else if (body.includes("notes/todo.txt")) {
+      // Agent suite: the scripted passing sequence, one tool call per turn.
+      const seq: { tool?: string; args?: Record<string, unknown>; content?: string }[] = [
+        { tool: "ReadFile", args: { path: "notes/todo.txt" } },
+        { tool: "EditFile", args: { path: "notes/todo.txt", old_string: "beta\n", new_string: "beta\ngamma\n" } },
+        { tool: "RunTerminal", args: { command: "wc -l notes/todo.txt" } },
+        { content: "It printed 3" },
+      ];
+      const s = seq[Math.min(n++, seq.length - 1)];
+      line = ollamaLine(s);
+    } else line = ollamaLine({ content: '{"sum":42,"word":"trawets"}' }); // function suite
+    return { status: 200, headers: {}, body: streamOf([line]) };
+  };
+  return { fetcher, calls };
+}
+
+describe("models.refresh caps refresh", () => {
+  it("probes caps for agent models on reachable channels and folds them into the live config", async () => {
+    const fetcher = baseChat(["m1"], JSON.stringify({ capabilities: ["tools", "vision"] }));
+    const { store, layer } = memStore({
+      "channels.yaml": CHANNELS_YAML,
+      "agents.yaml": AGENTS_YAML,
+      "roles.yaml": ROLES_YAML,
+    });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    mockAsk(core);
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, capsUpdated: ["c1:m1"], requalified: [] });
+    const ch = core.ctx("p").config.channels.find((c) => c.id === "c1")!;
+    expect(ch.modelCaps.m1).toMatchObject({ tools: "native", vision: true });
+    expect(core.probeCache.get("c1:m1")?.caps).toMatchObject({ tools: "native" });
+    expect(layer["channels.yaml"]).toBe(CHANNELS_YAML); // probe results stay session-state, not user file
+  });
+
+  it("reports no capsUpdated when the probe only confirms what is already recorded", async () => {
+    const yaml = `version: 1
+items:
+  - id: c1
+    type: ollama
+    enabled: true
+    modelCaps:
+      m1:
+        tools: native
+        vision: false
+        reasoning: false
+        ${FRESH_QUAL}
+  - id: c2
+    type: ollama
+    enabled: true
+    modelCaps:
+      m9:
+        ${FRESH_QUAL}
+`;
+    const fetcher = baseChat(["m1"], JSON.stringify({ capabilities: ["tools"] }));
+    const { store } = memStore({ "channels.yaml": yaml, "agents.yaml": AGENTS_YAML, "roles.yaml": ROLES_YAML });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    mockAsk(core);
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, capsUpdated: [], requalified: [] });
+  });
+
+  it("lets user-set modelCaps fields win over probed ones", async () => {
+    const yaml = `version: 1
+items:
+  - id: c1
+    type: ollama
+    enabled: true
+    modelCaps:
+      m1:
+        tools: none
+        ${FRESH_QUAL}
+  - id: c2
+    type: ollama
+    enabled: true
+    modelCaps:
+      m9:
+        ${FRESH_QUAL}
+`;
+    const fetcher = baseChat(["m1"], JSON.stringify({ capabilities: ["tools", "vision"] }));
+    const { store, layer } = memStore({ "channels.yaml": yaml, "agents.yaml": AGENTS_YAML, "roles.yaml": ROLES_YAML });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    mockAsk(core);
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, capsUpdated: ["c1:m1"] }); // vision learned
+    const ch = core.ctx("p").config.channels.find((c) => c.id === "c1")!;
+    expect(ch.modelCaps.m1.tools).toBe("none");
+    expect(ch.modelCaps.m1.vision).toBe(true);
+  });
+});
+
+const NOQUAL_CHANNELS = `version: 1
+items:
+  - id: c1
+    type: ollama
+    enabled: true
+  - id: c2
+    type: ollama
+    enabled: true
+    modelCaps:
+      m9:
+        ${FRESH_QUAL}
+`;
+
+describe("models.refresh re-qualify", () => {
+  it("offers re-qualification for stale agents, runs the suites and persists the records", async () => {
+    const { fetcher, calls } = suiteFetcher(["m1"]);
+    const { store, layer } = memStore({ "channels.yaml": NOQUAL_CHANNELS, "agents.yaml": AGENTS_YAML, "roles.yaml": ROLES_YAML });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    const questions: string[] = [];
+    vi.spyOn(core.ctx("p").interaction, "ask").mockImplementation(async (prompt) => {
+      if (prompt.kind === "question") questions.push(prompt.question);
+      return { kind: "answered" as const, value: prompt.kind === "question" && prompt.question.includes("Re-qualify") ? "Re-qualify all" : "Remove agent" };
+    });
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, requalified: ["a1"] });
+    expect(calls.filter((c) => c.url.includes("/api/chat")).length).toBeGreaterThan(3);
+    expect(questions.some((q) => q.includes("Re-qualify 1 agent (a1)"))).toBe(true);
+    expect(layer["channels.yaml"]).toContain("qualified:");
+    expect(layer["channels.yaml"]).toContain("passed: true");
+    const ch = core.ctx("p").config.channels.find((c) => c.id === "c1")!;
+    expect(ch.modelCaps.m1?.qualified?.agent?.passed).toBe(true);
+    expect(ch.modelCaps.m1?.qualified?.function?.passed).toBe(true);
+  });
+
+  it("skips the suites and reports none when the user answers Skip", async () => {
+    const { fetcher, calls } = suiteFetcher(["m1"]);
+    const { store, layer } = memStore({ "channels.yaml": NOQUAL_CHANNELS, "agents.yaml": AGENTS_YAML, "roles.yaml": ROLES_YAML });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    vi.spyOn(core.ctx("p").interaction, "ask").mockImplementation(async (prompt) => ({
+      kind: "answered" as const,
+      value: prompt.kind === "question" && prompt.question.includes("Re-qualify") ? "Skip" : "Keep",
+    }));
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, requalified: [] });
+    expect(calls.filter((c) => c.url.includes("/api/chat"))).toHaveLength(0);
+    expect(layer["channels.yaml"]).toBe(NOQUAL_CHANNELS);
+  });
+
+  it("asks nothing when every agent already has a fresh passing record", async () => {
+    const { fetcher, calls } = suiteFetcher(["m1"]);
+    const { store } = memStore({ "channels.yaml": CHANNELS_YAML, "agents.yaml": AGENTS_YAML, "roles.yaml": ROLES_YAML });
+    const core = new Core({ fetcher, defaults: {}, userConfig: store, projectConfig: async () => memStore().store, emitEvent: () => {} });
+    await core.attachProject("p", fakeHost().host);
+    mockAsk(core);
+    const res = await core.dispatch("models.refresh", { projectId: "p" });
+    expect(res).toMatchObject({ ok: true, requalified: [] });
+    expect(calls.filter((c) => c.url.includes("/api/chat"))).toHaveLength(0);
   });
 });
 
@@ -189,8 +415,8 @@ describe("models.refresh", () => {
     const res = await refresh(r.core);
     expect(res).toMatchObject({ ok: true, disabledChannels: ["c2"], removed: [] });
     expect(itemsOf(r.layer, "channels.yaml")).toEqual([
-      { id: "c1", type: "ollama", enabled: true },
-      { id: "c2", type: "ollama", enabled: false },
+      { id: "c1", type: "ollama", enabled: true, modelCaps: { m1: { qualified: { agent: { passed: true, at: 1, version: 2 } } } } },
+      { id: "c2", type: "ollama", enabled: false, modelCaps: { m9: { qualified: { agent: { passed: true, at: 1, version: 2 } } } } },
     ]);
     expect(r.layer["agents.yaml"]).toBe(AGENTS_YAML);
   });

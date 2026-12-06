@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentDef, RoleDef } from "@stewart/config";
-import { agentIdBase, applyDecisions, billingFor, diffModels, mintAgent, uniqueAgentId } from "../src/modelSync.js";
+import { agentIdBase, applyDecisions, billingFor, diffModels, mintAgent, planRefreshCaps, staleWhen, uniqueAgentId } from "../src/modelSync.js";
+import { CONFORMANCE_VERSION } from "../src/conformanceShared.js";
 
 const agent = (id: string, channel: string, model: string): AgentDef => ({ id, channel, model, effort: "medium" });
 const role = (id: string, o: { agent?: string; secondary?: string } = {}): RoleDef =>
@@ -30,6 +31,50 @@ describe("diffModels", () => {
   it("counts a model on a different channel as new", () => {
     const d = diffModels([agent("a1", "c1", "m1")], [], [{ id: "c2", type: "openai-compatible", models: ["m1"] }]);
     expect(d.added).toEqual([{ channel: "c2", model: "m1", channelType: "openai-compatible" }]);
+  });
+});
+
+describe("planRefreshCaps", () => {
+  const listed = [{ id: "c1", type: "ollama", models: ["m1", "m3"] }, { id: "c2", type: "openai-compatible", models: ["m2"] }];
+
+  it("plans a pair per agent model on a reachable channel, deduped in first-seen order", () => {
+    const agents = [agent("a1", "c1", "m1"), agent("a2", "c1", "m1"), agent("a3", "c2", "m2"), agent("a4", "c1", "m3")];
+    expect(planRefreshCaps(agents, listed)).toEqual([
+      { channel: "c1", model: "m1" },
+      { channel: "c2", model: "m2" },
+      { channel: "c1", model: "m3" },
+    ]);
+  });
+
+  it("skips agents on unreachable channels and on models no longer listed", () => {
+    const agents = [agent("a1", "c9", "m1"), agent("a2", "c1", "m9")];
+    expect(planRefreshCaps(agents, listed)).toEqual([]);
+  });
+
+  it("is empty when there are no agents or no listed channels", () => {
+    expect(planRefreshCaps([agent("a1", "c1", "m1")], [])).toEqual([]);
+    expect(planRefreshCaps([], listed)).toEqual([]);
+  });
+});
+
+describe("staleWhen", () => {
+  const ch = (model: string, caps: Record<string, unknown>): { id: string; modelCaps?: Record<string, Record<string, unknown>> } => ({
+    id: "c1",
+    modelCaps: { [model]: caps },
+  });
+
+  it("is stale when there is no qualified agent record", () => {
+    expect(staleWhen(ch("m1", {}), "m1")).toBe(true);
+    expect(staleWhen(ch("m1", { function: { passed: true, at: 1, version: CONFORMANCE_VERSION } }), "m1")).toBe(true);
+  });
+
+  it("is stale when the record failed or predates the current conformance version", () => {
+    expect(staleWhen(ch("m1", { qualified: { agent: { passed: false, at: 1, version: CONFORMANCE_VERSION } } }), "m1")).toBe(true);
+    expect(staleWhen(ch("m1", { qualified: { agent: { passed: true, at: 1, version: CONFORMANCE_VERSION - 1 } } }), "m1")).toBe(true);
+  });
+
+  it("is fresh for a passing current-version record regardless of its date", () => {
+    expect(staleWhen(ch("m1", { qualified: { agent: { passed: true, at: 1, version: CONFORMANCE_VERSION } } }), "m1")).toBe(false);
   });
 });
 

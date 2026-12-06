@@ -172,6 +172,8 @@ export interface CoreRequests {
   "config.get": { params: { projectId: string }; result: { files: Record<string, string | undefined>; summary: unknown; errors: string[]; secrets: Record<string, boolean> } };
   "config.set": { params: { projectId: string; file: string; yaml: string; layer?: "user" | "project" }; result: { ok: true } };
   "channel.test": { params: { projectId: string; channelId: string }; result: { ok: boolean; models?: string[]; error?: string } };
+  /** Refresh Agents: model diff decisions, larger-window re-probes, cheap caps refresh and optional re-qualification. */
+  "models.refresh": { params: { projectId: string }; result: { ok: boolean; added?: string[]; removed?: string[]; disabledChannels?: string[]; removedChannels?: string[]; unreachable?: string[]; reprobed?: string[]; capsUpdated?: string[]; requalified?: string[]; error?: string } };
   "channel.probe": { params: { projectId: string; channelId: string; model: string; force?: boolean; bench?: boolean }; result: { ok: boolean; caps?: Record<string, unknown>; probedAt?: number; cached?: boolean; catalog?: Record<string, unknown>; error?: string } };
   "setup.recommend": { params: { projectId: string; mode?: "rules" | "ai"; evaluator?: { channel: string; model: string }; evaluatorAny?: boolean; context?: { priorities?: { speed?: number; cost?: number; quality?: number }; typicalWork?: string }; bench?: boolean; excludeChannels?: string[] }; result: unknown };
   "setup.qualify": { params: { projectId: string; channel: string; model: string }; result: { agent?: { passed: boolean; detail?: string }; function?: { passed: boolean; detail?: string } } };
@@ -230,6 +232,7 @@ const METHOD_REGISTRY: { [K in keyof CoreRequests]: true } = {
   "config.get": true,
   "config.set": true,
   "channel.test": true,
+  "models.refresh": true,
   "channel.probe": true,
   "setup.recommend": true,
   "setup.qualify": true,

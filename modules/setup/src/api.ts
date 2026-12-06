@@ -20,7 +20,7 @@ export { SMOKE_TIMEOUT_MS, RANK_TIMEOUT_MS, PROBE_DRAIN_MS, MAX_SMOKE_ATTEMPTS, 
 export { smokeClaude } from "./smokeClaude.js";
 export type { ClaudeSmoke } from "./smokeClaude.js";
 export type { ProbeCounts, ProbeItem, ProbeSnapshot, ProbeStatus, ProbeRunnerDeps, RankCandidate, SmokeCandidate, SmokeChannel, SmokeOptions, SmokeResult, SmokeState, SmokeVerdict } from "./probe.js";
-export { diffModels, applyDecisions, mintAgent, uniqueAgentId, agentIdBase, billingFor } from "./modelSync.js";
-export type { AgentBilling, AddedModel, GoneAgent, ListedChannel, ModelDiff, RawItems, SyncApplyResult, SyncDecisions, SyncDocs } from "./modelSync.js";
+export { diffModels, applyDecisions, mintAgent, uniqueAgentId, agentIdBase, billingFor, planRefreshCaps, staleWhen } from "./modelSync.js";
+export type { AgentBilling, AddedModel, CapPair, GoneAgent, ListedChannel, ModelDiff, RawItems, SyncApplyResult, SyncDecisions, SyncDocs } from "./modelSync.js";
 export { cascadeRemoval, detectIdChange, repointRename } from "./cascade.js";
 export type { CascadeResult, IdChange } from "./cascade.js";

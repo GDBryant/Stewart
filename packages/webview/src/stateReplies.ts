@@ -17,12 +17,14 @@ function refreshSummary(m: RefreshReply): string {
     fmt(m.removedChannels?.length, "channel removed"),
     fmt(m.unreachable?.length, "channel unreachable"),
     fmt(m.reprobed?.length, "larger window"),
+    m.capsUpdated?.length ? `${m.capsUpdated.length} caps refreshed` : "",
+    fmt(m.requalified?.length, "re-qualified"),
   ].filter(Boolean);
   return `models refresh: ${parts.length ? parts.join(", ") : "agents up to date"}`;
 }
 
 export class StoreReplies {
-  constructor(private readonly host: Pick<HandlerHost, "getState" | "patch" | "post" | "nextItemSeq" | "nextInsertSeq">) {}
+  constructor(private readonly host: Pick<HandlerHost, "getState" | "patch" | "post" | "nextItemSeq" | "nextInsertSeq" | "requestConfig">) {}
 
   private replyHandlers: ReplyHandlers = {
     config: (m) => this.patch({ config: { files: m.files, summary: m.summary, errors: m.errors, secrets: m.secrets }, lastError: undefined }),
@@ -60,8 +62,15 @@ export class StoreReplies {
       this.patch({ setupSaved: false, setupError: m.error });
       this.host.post({ type: "config.get" });
     },
-    "setup.qualify.result": (m) =>
-      this.patch({ qualResults: { ...this.state.qualResults, [`${m.channel}:${m.model}`]: { agent: m.agent, function: m.function, error: m.error } } }),
+    "setup.qualify.result": (m) => {
+      const busy = this.state.qualBusy ?? false;
+      const left = (this.state.qualRemaining ?? 1) - 1;
+      this.patch({
+        qualResults: { ...this.state.qualResults, [`${m.channel}:${m.model}`]: { agent: m.agent, function: m.function, error: m.error } },
+        ...(left > 0 ? { qualRemaining: left } : { qualBusy: false, qualRemaining: undefined }),
+      });
+      if (busy && left === 0) this.host.requestConfig(); // bulk finished: pull the fresh qualified records
+    },
     "integrations.atlassian.status.result": (m) => this.patch({ atlassianSites: m.sites }),
     "integrations.atlassian.connect.result": (m) => this.onAtlassianResult(m),
     "integrations.atlassian.disconnect.result": (m) => this.onAtlassianResult(m),
