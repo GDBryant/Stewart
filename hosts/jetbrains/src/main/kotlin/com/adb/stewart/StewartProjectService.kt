@@ -29,7 +29,6 @@ import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -193,7 +192,7 @@ class StewartProjectService(private val project: Project) : Disposable {
             projectId,
             userConfigDir,
             File(project.basePath ?: "", ".stewart"),
-            pushInbound = { msg -> pushToPanels(msg) },
+            pushInbound = { msg -> if (supervisor?.link === link && !link.closed) pushToPanels(msg) },
             debugLogDir = File(File(stateRoot, "debug_logs"), projectId),
         )
     }
@@ -205,30 +204,31 @@ class StewartProjectService(private val project: Project) : Disposable {
         lateinit var panel: StewartPanel
         val router = WebviewRouter(
             projectId = { projectId },
-            request = { m, p -> supervisorRequest(m, p) },
+            currentLink = { supervisor?.activeLink() },
             send = { msg -> panel.pushInbound(msg) },
             userConfigDir = { userConfigDir },
-            linkReady = { supervisor?.state == SupervisorState.RUNNING },
             openInEditor = { f ->
-                LocalFileSystem.getInstance().refreshAndFindFileByIoFile(f)?.let {
-                    FileEditorManager.getInstance(project).openFile(it, true)
+                LocalFileSystem.getInstance().refreshAndFindFileByIoFile(f)?.let { vf ->
+                    ApplicationManager.getApplication().invokeLater {
+                        if (!project.isDisposed) FileEditorManager.getInstance(project).openFile(vf, true)
+                    }
                 }
             },
         )
-        panel = StewartPanel({ bridge -> WebviewResources.webviewHtml(bridge, themeCss = ThemeCss.css(ThemeCss.current())) }) { raw -> router.route(raw) }
-        ApplicationManager.getApplication().messageBus.connect(this).subscribe(
+        panel = StewartPanel(
+            html = { bridge -> WebviewResources.webviewHtml(bridge, themeCss = ThemeCss.css(ThemeCss.current())) },
+            onOutbound = { raw -> router.route(raw) },
+            onDisposed = { panels.remove(panel) },
+        )
+        panel.setRouter(router)
+        panels.add(panel)
+        val conn = ApplicationManager.getApplication().messageBus.connect(panel)
+        panel.setLafConnection(conn)
+        conn.subscribe(
             LafManagerListener.TOPIC,
             LafManagerListener { panel.applyTheme(ThemeCss.css(ThemeCss.current())) },
         )
-        panels.add(panel)
         return panel
-    }
-
-    private fun supervisorRequest(method: String, params: JsonObject?): java.util.concurrent.CompletableFuture<JsonElement?> {
-        val sup = supervisor ?: return java.util.concurrent.CompletableFuture<JsonElement?>().apply {
-            completeExceptionally(IllegalStateException("sidecar not running"))
-        }
-        return sup.request(method, params)
     }
 
     internal var inboundObserver: ((JsonObject) -> Unit)? = null

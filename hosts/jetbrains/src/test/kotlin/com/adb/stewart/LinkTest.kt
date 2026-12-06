@@ -292,6 +292,44 @@ class LinkTest {
     }
 
     @Test
+    fun `concurrent close invokes onClose once`() {
+        val out = ByteArrayOutputStream()
+        val l = Link(ByteArrayInputStream(byteArrayOf()), out)
+        val closes = java.util.concurrent.atomic.AtomicInteger(0)
+        l.onClose = { closes.incrementAndGet() }
+        val start = java.util.concurrent.CountDownLatch(1)
+        val threads = (1..8).map {
+            Thread {
+                start.await()
+                l.close("race")
+            }
+        }
+        threads.forEach { it.start() }
+        start.countDown()
+        threads.forEach { it.join(5000) }
+        assertTrue(l.closed)
+        assertEquals(1, closes.get())
+    }
+
+    @Test
+    fun `request racing close completes exceptionally without hanging`() {
+        val out = ByteArrayOutputStream()
+        val l = Link(ByteArrayInputStream(byteArrayOf()), out)
+        val start = java.util.concurrent.CountDownLatch(1)
+        val futures = java.util.concurrent.ConcurrentLinkedQueue<java.util.concurrent.CompletableFuture<kotlinx.serialization.json.JsonElement?>>()
+        val t = Thread {
+            start.await()
+            repeat(100) { futures.add(l.request("m$it")) }
+        }
+        t.start()
+        start.countDown()
+        l.close("shutdown")
+        t.join(5000)
+        assertTrue(futures.isNotEmpty())
+        futures.forEach { assertTrue(it.isCompletedExceptionally) }
+    }
+
+    @Test
     fun `handler error without cause uses exception message`() {
         val (a, b) = linkPair()
         b.onRequest { _, _ ->

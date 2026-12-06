@@ -74,6 +74,29 @@ describe("sidecar.ready", () => {
     expect(bridge.sent).toEqual([{ type: "ready" }, { type: "permissions.bypass" }, { type: "slash.list" }, { type: "config.get" }]);
   });
 
+  it("clears pending questions, approvals, refresh and run state on reconnect", () => {
+    const { bridge, store } = mk();
+    act(() => {
+      bridge.inbound({ type: "history.messages", sessionId: "s1", messages: [{ role: "user", content: "hi" }] });
+      bridge.inbound({ type: "event", ev: { kind: "run.started", runId: "r1", title: "x" } as never });
+      bridge.inbound({ type: "event", ev: { kind: "ask_user", runId: "r1", questionId: "q1", question: "pick?" } as never });
+      bridge.inbound(approval("a1"));
+    });
+    act(() => store.refreshModels());
+    expect(store.state.questions).toHaveLength(1);
+    expect(store.state.approvals).toHaveLength(1);
+    expect(store.state.refreshBusy).toBe(true);
+    expect(store.state.busyRunId).toBe("r1");
+    const items = store.state.items;
+    act(() => bridge.inbound({ type: "sidecar.ready" }));
+    expect(store.state.questions).toEqual([]);
+    expect(store.state.approvals).toEqual([]);
+    expect(store.state.refreshBusy).toBe(false);
+    expect(store.state.busyRunId).toBeUndefined();
+    expect(store.state.items).toBe(items);
+    expect(store.state.sessionId).toBe("s1");
+  });
+
   it("is idempotent and keeps chat items", () => {
     const { bridge, store } = mk();
     store.composer.send("hi");

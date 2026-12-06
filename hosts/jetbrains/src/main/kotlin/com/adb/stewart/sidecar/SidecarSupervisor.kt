@@ -57,6 +57,9 @@ class SidecarSupervisor(
     private var generation = 0L
     private val lock = Any()
 
+    /** The live sidecar link, or null while down / between restarts. */
+    fun activeLink(): Link? = link?.takeIf { state == SupervisorState.RUNNING && !it.closed }
+
     fun request(method: String, params: JsonElement? = null): CompletableFuture<JsonElement?> {
         val l = link ?: return CompletableFuture<JsonElement?>().apply {
             completeExceptionally(IllegalStateException("sidecar not running (state=$state)"))

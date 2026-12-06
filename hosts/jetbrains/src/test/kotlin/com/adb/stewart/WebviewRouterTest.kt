@@ -1,7 +1,9 @@
 package com.adb.stewart
 
+import com.adb.stewart.webview.RpcLink
 import com.adb.stewart.webview.WebviewRouter
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -17,25 +19,39 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 class WebviewRouterTest {
+    private class FakeLink(
+        private val responder: (String, JsonObject?) -> kotlinx.serialization.json.JsonElement? = { _, _ -> JsonObject(emptyMap()) },
+    ) : RpcLink {
+        override var closed = false
+        val calls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, JsonObject?>>()
+        override fun request(method: String, params: JsonElement?): CompletableFuture<JsonElement?> {
+            val p = params as? JsonObject
+            calls.add(method to p)
+            return CompletableFuture.completedFuture(responder(method, p))
+        }
+    }
+
     private class Rig(
         up: Boolean = true,
         responder: (String, JsonObject?) -> kotlinx.serialization.json.JsonElement? = { _, _ -> JsonObject(emptyMap()) },
     ) {
         val sent = LinkedBlockingQueue<JsonObject>()
-        val calls = mutableListOf<Pair<String, JsonObject?>>()
+        val link = FakeLink(responder)
+        val calls get() = link.calls
         val opened = LinkedBlockingQueue<File>()
         val configDir = File(System.getProperty("java.io.tmpdir"), "stewart-router-test-${System.nanoTime()}")
         val router = WebviewRouter(
             projectId = { "p1" },
-            request = { m, p ->
-                calls.add(m to p)
-                CompletableFuture.completedFuture(responder(m, p))
-            },
+            currentLink = { if (up) link else null },
             send = { sent.add(it) },
             userConfigDir = { configDir },
             openInEditor = { opened.add(it) },
-            linkReady = { up },
         )
+
+        fun awaitCalls(n: Int) {
+            val deadline = System.currentTimeMillis() + 5000
+            while (calls.size < n && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        }
     }
 
     private fun JsonObject.type() = this["type"]!!.jsonPrimitive.content
@@ -58,10 +74,18 @@ class WebviewRouterTest {
     }
 
     @Test
-    fun `non-bootstrap messages still reach the sidecar while link is down`() {
+    fun `non-bootstrap messages fail immediately while link is down`() {
         val rig = Rig(up = false)
         rig.router.route("""{"type":"history.list"}""")
-        assertEquals("history.list", rig.calls[0].first)
+        val e = rig.sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("error", e.type())
+        assertEquals("sidecar not running", e["message"]!!.jsonPrimitive.content)
+        rig.router.route("""{"type":"models.refresh"}""")
+        val r = rig.sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("models.refresh.result", r.type())
+        assertEquals("false", r["ok"]!!.jsonPrimitive.content)
+        assertEquals("sidecar not running", r["error"]!!.jsonPrimitive.content)
+        assertTrue(rig.calls.isEmpty())
     }
 
     @Test
@@ -99,16 +123,13 @@ class WebviewRouterTest {
             }
             JsonObject(emptyMap())
         }
-        val t1 = Thread { rig.router.route("""{"type":"config.set","file":"f.yaml","yaml":"v: 1"}""") }
-        t1.start()
+        rig.router.route("""{"type":"config.set","file":"f.yaml","yaml":"v: 1"}""")
         assertTrue(entered.await(5, TimeUnit.SECONDS))
-        val t2 = Thread { rig.router.route("""{"type":"config.get"}""") }
-        t2.start()
+        rig.router.route("""{"type":"config.get"}""")
         Thread.sleep(200)
         assertEquals(listOf("config.set"), rig.calls.map { it.first })
         release.countDown()
-        t1.join(5000)
-        t2.join(5000)
+        rig.awaitCalls(3)
         assertEquals(listOf("config.set", "config.get", "config.get"), rig.calls.map { it.first })
         assertEquals("config", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
         assertEquals("config", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
@@ -213,6 +234,7 @@ class WebviewRouterTest {
         val rig = Rig()
         rig.router.route("""{"type":"chat.approve","approvalId":"a1","grant":"once"}""")
         rig.router.route("""{"type":"chat.cancel","runId":"r1"}""")
+        rig.awaitCalls(2)
         assertEquals("chat.approve", rig.calls[0].first)
         assertEquals("a1", rig.calls[0].second!!["approvalId"]!!.jsonPrimitive.content)
         assertEquals("chat.cancel", rig.calls[1].first)
@@ -221,29 +243,35 @@ class WebviewRouterTest {
     @Test
     fun `chat cancel bypasses a stuck routed request`() {
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val stuck = CompletableFuture<kotlinx.serialization.json.JsonElement?>()
+        val cancelDone = java.util.concurrent.CountDownLatch(1)
+        val link = object : RpcLink {
+            override val closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                calls.add(method)
+                if (method == "chat.cancel") cancelDone.countDown()
+                return if (method == "history.load") CompletableFuture() else CompletableFuture.completedFuture(JsonObject(emptyMap()))
+            }
+        }
         val router = WebviewRouter(
             projectId = { "p1" },
-            request = { m, p ->
-                calls.add(m)
-                if (m == "history.load") stuck else CompletableFuture.completedFuture(JsonObject(emptyMap()))
-            },
+            currentLink = { link },
             send = {},
             userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
         )
-        val t = Thread { router.route("""{"type":"history.load","sessionId":"s1"}""") }.apply { start() }
+        router.route("""{"type":"history.load","sessionId":"s1"}""")
         val deadline = System.currentTimeMillis() + 2000
         while (calls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(5)
         router.route("""{"type":"chat.cancel","runId":"r1"}""")
+        assertTrue(cancelDone.await(2, TimeUnit.SECONDS))
         assertEquals("chat.cancel", calls.last())
-        stuck.complete(JsonObject(emptyMap()))
-        t.join(2000)
+        router.shutdown()
     }
 
     @Test
     fun `chat send forwarded with project id`() {
         val rig = Rig()
         rig.router.route("""{"type":"chat.send","text":"hi"}""")
+        rig.awaitCalls(1)
         val (m, p) = rig.calls[0]
         assertEquals("chat.send", m)
         assertEquals("p1", p!!["projectId"]!!.jsonPrimitive.content)
@@ -293,9 +321,9 @@ class WebviewRouterTest {
             } else JsonObject(emptyMap())
         }
         rig.router.route("""{"type":"skills.open","id":"s1"}""")
-        assertTrue(rig.calls.any { it.first == "skills.save" })
         val f = rig.opened.poll(2, TimeUnit.SECONDS)!!
         assertEquals("s1.md", f.name)
+        assertTrue(rig.calls.any { it.first == "skills.save" })
     }
 
     @Test
@@ -304,8 +332,8 @@ class WebviewRouterTest {
         val dir = File(rig.configDir, "skills").also { it.mkdirs() }
         File(dir, "s1.md").writeText("x")
         rig.router.route("""{"type":"skills.open","id":"s1"}""")
-        assertTrue(rig.calls.none { it.first == "skills.save" })
         assertEquals("s1.md", rig.opened.poll(2, TimeUnit.SECONDS)!!.name)
+        assertTrue(rig.calls.none { it.first == "skills.save" })
     }
 
     @Test
@@ -328,6 +356,7 @@ class WebviewRouterTest {
         for (t in listOf("chat.answer", "secret.set", "secret.delete", "skills.save", "skills.reset", "roles.reset", "roles.assignAgent")) {
             rig.router.route("""{"type":"$t","x":1}""")
         }
+        rig.awaitCalls(7)
         assertEquals(7, rig.calls.size)
         rig.calls.forEachIndexed { i, (m, p) ->
             assertEquals(p!!["projectId"]!!.jsonPrimitive.content, "p1")
@@ -339,6 +368,7 @@ class WebviewRouterTest {
     fun `chat send forwards text images and session id`() {
         val rig = Rig()
         rig.router.route("""{"type":"chat.send","text":"hi","images":["d1"],"sessionId":"s1"}""")
+        rig.awaitCalls(1)
         val p = rig.calls[0].second!!
         assertTrue(p.containsKey("images"))
         assertTrue(p.containsKey("sessionId"))
@@ -348,6 +378,7 @@ class WebviewRouterTest {
     fun `probe without force omits flag`() {
         val rig = Rig()
         rig.router.route("""{"type":"channel.probe","channelId":"c","model":"m"}""")
+        rig.awaitCalls(1)
         assertEquals("channel.probe", rig.calls[0].first)
         assertTrue(!rig.calls[0].second!!.containsKey("force"))
     }
@@ -392,6 +423,7 @@ class WebviewRouterTest {
             } else JsonObject(emptyMap())
         }
         rig.router.route("""{"type":"skills.open","id":"s2"}""")
+        rig.awaitCalls(2)
         assertTrue(rig.calls.any { it.first == "skills.save" })
         val save = rig.calls.find { it.first == "skills.save" }!!.second!!
         assertEquals("", save["description"]!!.jsonPrimitive.content)
@@ -477,10 +509,10 @@ class WebviewRouterTest {
             else JsonObject(emptyMap())
         }
         rig.router.route("""{"type":"history.delete","sessionId":"s1"}""")
+        assertEquals("history.sessions", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
         assertEquals("history.delete", rig.calls[0].first)
         assertEquals("s1", rig.calls[0].second!!["sessionId"]!!.jsonPrimitive.content)
         assertEquals("history.list", rig.calls[1].first)
-        assertEquals("history.sessions", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
     }
 
     @Test
@@ -586,20 +618,23 @@ class WebviewRouterTest {
     }
 
     @Test
-    fun `chat steer bypasses route lock and replies with shaped result`() {
+    fun `chat steer bypasses a stuck routed request and replies with shaped result`() {
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
-        val stuck = CompletableFuture<kotlinx.serialization.json.JsonElement?>()
         val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override val closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                calls.add(method)
+                return if (method == "history.load") CompletableFuture() else CompletableFuture.completedFuture(Json.parseToJsonElement("""{"ok":true}"""))
+            }
+        }
         val router = WebviewRouter(
             projectId = { "p1" },
-            request = { m, _ ->
-                calls.add(m)
-                if (m == "history.load") stuck else CompletableFuture.completedFuture(Json.parseToJsonElement("""{"ok":true}"""))
-            },
+            currentLink = { link },
             send = { sent.add(it) },
             userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
         )
-        val t = Thread { router.route("""{"type":"history.load","sessionId":"s1"}""") }.apply { start() }
+        router.route("""{"type":"history.load","sessionId":"s1"}""")
         val deadline = System.currentTimeMillis() + 2000
         while (calls.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(5)
         router.route("""{"type":"chat.steer","runId":"r1","text":"nudge"}""")
@@ -607,8 +642,7 @@ class WebviewRouterTest {
         assertEquals("chat.steer.result", m.type())
         assertEquals("true", m["ok"]!!.jsonPrimitive.content)
         assertEquals("chat.steer", calls.last())
-        stuck.complete(JsonObject(emptyMap()))
-        t.join(2000)
+        router.shutdown()
     }
 
     @Test
@@ -673,6 +707,7 @@ class WebviewRouterTest {
             } else JsonObject(emptyMap())
         }
         rig.router.route("""{"type":"skills.open","id":"s4"}""")
+        rig.awaitCalls(2)
         val save = rig.calls.find { it.first == "skills.save" }!!.second!!
         assertEquals("", save["body"]!!.jsonPrimitive.content)
         assertEquals("D", save["description"]!!.jsonPrimitive.content)
@@ -755,5 +790,167 @@ class WebviewRouterTest {
         assertEquals("channel.test.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
         rig.router.route("""{"type":"channel.probe","channelId":"c1","model":"m1"}""")
         assertEquals("channel.probe.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
+    }
+
+    @Test
+    fun `ordered queue saturation rejects extras and never blocks controls`() {
+        val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val cancelDone = java.util.concurrent.CountDownLatch(1)
+        val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override val closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                calls.add(method)
+                if (method == "chat.cancel") cancelDone.countDown()
+                if (method == "history.load") entered.countDown()
+                return if (method == "history.load") CompletableFuture() else CompletableFuture.completedFuture(JsonObject(emptyMap()))
+            }
+        }
+        val router = WebviewRouter(
+            projectId = { "p1" },
+            currentLink = { link },
+            send = { sent.add(it) },
+            userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
+        )
+        router.route("""{"type":"history.load","sessionId":"s"}""")
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        repeat(64) { router.route("""{"type":"history.list"}""") }
+        router.route("""{"type":"history.list"}""")
+        router.route("""{"type":"chat.cancel","runId":"r"}""")
+        assertTrue(cancelDone.await(2, TimeUnit.SECONDS))
+        val rejected = sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("error", rejected.type())
+        assertEquals("ordered queue full", rejected["message"]!!.jsonPrimitive.content)
+        router.shutdown()
+    }
+
+    @Test
+    fun `queued action on a link that closes before drain fails with link closed`() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = CompletableFuture<kotlinx.serialization.json.JsonElement?>()
+        val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override var closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                if (method == "history.load") {
+                    entered.countDown()
+                    return release
+                }
+                return CompletableFuture.completedFuture(JsonObject(emptyMap()))
+            }
+        }
+        val router = WebviewRouter(
+            projectId = { "p1" },
+            currentLink = { link },
+            send = { sent.add(it) },
+            userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
+        )
+        router.route("""{"type":"history.load","sessionId":"s"}""")
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        router.route("""{"type":"history.list"}""")
+        link.closed = true
+        release.complete(JsonObject(emptyMap()))
+        assertEquals("history.messages", sent.poll(5, TimeUnit.SECONDS)!!.type())
+        val stale = sent.poll(5, TimeUnit.SECONDS)!!
+        assertEquals("error", stale.type())
+        assertEquals("link closed", stale["message"]!!.jsonPrimitive.content)
+        router.shutdown()
+    }
+
+    @Test
+    fun `queued control on a link that closes before drain fails with link closed`() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override var closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                if (method == "chat.approve") {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return CompletableFuture.completedFuture(JsonObject(emptyMap()))
+            }
+        }
+        val router = WebviewRouter(
+            projectId = { "p1" },
+            currentLink = { link },
+            send = { sent.add(it) },
+            userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
+        )
+        router.route("""{"type":"chat.approve","approvalId":"a1","grant":"once"}""")
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        router.route("""{"type":"chat.cancel","runId":"r1"}""")
+        link.closed = true
+        release.countDown()
+        val m = sent.poll(5, TimeUnit.SECONDS)!!
+        assertEquals("error", m.type())
+        assertEquals("link closed", m["message"]!!.jsonPrimitive.content)
+        router.shutdown()
+    }
+
+    @Test
+    fun `control queue saturation rejects extras`() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override val closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> {
+                if (method == "chat.approve") {
+                    entered.countDown()
+                    release.await(5, TimeUnit.SECONDS)
+                }
+                return CompletableFuture.completedFuture(JsonObject(emptyMap()))
+            }
+        }
+        val router = WebviewRouter(
+            projectId = { "p1" },
+            currentLink = { link },
+            send = { sent.add(it) },
+            userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
+        )
+        router.route("""{"type":"chat.approve","approvalId":"a1","grant":"once"}""")
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        repeat(16) { router.route("""{"type":"chat.cancel","runId":"r$it"}""") }
+        router.route("""{"type":"chat.cancel","runId":"overflow"}""")
+        val rejected = sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("error", rejected.type())
+        assertEquals("control queue full", rejected["message"]!!.jsonPrimitive.content)
+        release.countDown()
+        router.shutdown()
+    }
+
+    @Test
+    fun `chat cancel failure publishes an error message`() {
+        val rig = Rig { _, _ -> throw IllegalStateException("sidecar gone") }
+        rig.router.route("""{"type":"chat.cancel","runId":"r1"}""")
+        val m = rig.sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("error", m.type())
+        assertEquals("sidecar gone", m["message"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `chat cancel failed future publishes an error message`() {
+        val sent = LinkedBlockingQueue<JsonObject>()
+        val link = object : RpcLink {
+            override val closed = false
+            override fun request(method: String, params: kotlinx.serialization.json.JsonElement?): CompletableFuture<kotlinx.serialization.json.JsonElement?> =
+                CompletableFuture<kotlinx.serialization.json.JsonElement?>().apply {
+                    completeExceptionally(java.io.IOException("link dead"))
+                }
+        }
+        val router = WebviewRouter(
+            projectId = { "p1" },
+            currentLink = { link },
+            send = { sent.add(it) },
+            userConfigDir = { File(System.getProperty("java.io.tmpdir")) },
+        )
+        router.route("""{"type":"chat.cancel","runId":"r1"}""")
+        val m = sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("error", m.type())
+        assertEquals("link dead", m["message"]!!.jsonPrimitive.content)
+        router.shutdown()
     }
 }

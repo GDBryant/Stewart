@@ -10,11 +10,19 @@ import javax.swing.JLabel
 class StewartPanelTest : BasePlatformTestCase() {
     fun testFallbackWhenJcefUnsupported() {
         if (JBCefApp.isSupported()) return
-        val p = StewartPanel({ "" }) {}
+        val p = StewartPanel({ "" }, {})
         val label = p.component.components.filterIsInstance<JLabel>().firstOrNull()
         assertNotNull(label)
         assertTrue(label!!.text.contains("JCEF"))
         p.pushInbound(JsonObject(mapOf("type" to JsonPrimitive("ready"))))
+        p.dispose()
+    }
+
+    fun testPushInboundAfterDisposeDoesNotThrow() {
+        val p = StewartPanel({ "" }, {})
+        p.dispose()
+        p.pushInbound(JsonObject(mapOf("type" to JsonPrimitive("ready"))))
+        p.applyTheme("body{}")
         p.dispose()
     }
 }

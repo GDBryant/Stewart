@@ -99,6 +99,16 @@ const cases = {
     { type: "sidecar.ready" },
     (s, b) => {
       expect(b.sent).toEqual([{ type: "ready" }, { type: "permissions.bypass" }, { type: "slash.list" }, { type: "config.get" }]);
+      b.inbound({ type: "event", ev: { kind: "run.started", runId: "r1", title: "x" } as never });
+      b.inbound({ type: "event", ev: { kind: "ask_user", runId: "r1", questionId: "q1", question: "pick?" } as never });
+      b.inbound({ type: "event", ev: { kind: "approval.request", runId: "r1", approvalId: "a1", tool: "t", args: {}, category: "READ" } as never });
+      s.refreshModels();
+      b.inbound({ type: "sidecar.ready" });
+      expect(s.state.questions).toEqual([]);
+      expect(s.state.approvals).toEqual([]);
+      expect(s.state.refreshBusy).toBe(false);
+      expect(s.state.busyRunId).toBeUndefined();
+      expect(s.state.items.length).toBeGreaterThan(0);
     },
   ],
   "setup.recommend.result": [

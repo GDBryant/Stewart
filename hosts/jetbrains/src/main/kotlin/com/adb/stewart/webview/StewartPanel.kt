@@ -1,5 +1,8 @@
 package com.adb.stewart.webview
 
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.util.messages.MessageBusConnection
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefJSQuery
@@ -18,12 +21,25 @@ import javax.swing.SwingConstants
 /**
  * The JCEF webview when supported, else an actionable fallback label. Injects
  * `window.stewartHost.post(json)` into the page; inbound messages go through
- * `window.__stewartInbound(msg)`.
+ * `window.__stewartInbound(msg)`. All JavaScript publication is deferred to the
+ * EDT via an unconditional `invokeLater`; `dispose()` owns the router, the LAF
+ * message-bus connection and the browser.
  */
-class StewartPanel(private val html: (String) -> String, private val onOutbound: (String) -> Unit) {
+class StewartPanel(
+    private val html: (String) -> String,
+    private val onOutbound: (String) -> Unit,
+    private val onDisposed: () -> Unit = {},
+) : Disposable {
     val component: JPanel = JPanel(BorderLayout())
     private var browser: JBCefBrowser? = null
     private val log = com.intellij.openapi.diagnostic.Logger.getInstance(StewartPanel::class.java)
+
+    @Volatile
+    var closed = false
+        private set
+
+    private var router: WebviewRouter? = null
+    private var lafConn: MessageBusConnection? = null
 
     init {
         if (JBCefApp.isSupported()) {
@@ -74,22 +90,43 @@ class StewartPanel(private val html: (String) -> String, private val onOutbound:
         }
     }
 
+    fun setRouter(r: WebviewRouter) {
+        router = r
+    }
+
+    fun setLafConnection(conn: MessageBusConnection) {
+        lafConn = conn
+    }
+
     fun pushInbound(msg: JsonObject) {
-        browser?.cefBrowser?.executeJavaScript(
-            "window.__stewartInbound && window.__stewartInbound(${msg});",
-            browser?.cefBrowser?.url,
-            0,
-        )
+        ApplicationManager.getApplication().invokeLater {
+            if (closed) return@invokeLater
+            browser?.cefBrowser?.executeJavaScript(
+                "window.__stewartInbound && window.__stewartInbound(${msg});",
+                browser?.cefBrowser?.url,
+                0,
+            )
+        }
     }
 
     fun applyTheme(css: String) = runScript(ThemeCss.applyJs(css))
 
     internal fun runScript(js: String) {
-        browser?.cefBrowser?.executeJavaScript(js, browser?.cefBrowser?.url, 0)
+        ApplicationManager.getApplication().invokeLater {
+            if (closed) return@invokeLater
+            browser?.cefBrowser?.executeJavaScript(js, browser?.cefBrowser?.url, 0)
+        }
     }
 
-    fun dispose() {
-        browser?.dispose()
+    override fun dispose() {
+        if (closed) return
+        closed = true
+        lafConn?.disconnect()
+        lafConn = null
+        router?.shutdown()
+        val b = browser
         browser = null
+        b?.dispose()
+        onDisposed()
     }
 }

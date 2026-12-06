@@ -29,7 +29,7 @@ class WebviewE2ETest : BasePlatformTestCase() {
     fun testWebviewRendersAndBridgeReachesHost() {
         assertTrue("JCEF unavailable: run under a display or with -Dide.browser.jcef.headless.enabled=true", JBCefApp.isSupported())
         val outbound = ConcurrentLinkedQueue<String>()
-        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml(bridge) }) { outbound.add(it) }
+        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml(bridge) }, { outbound.add(it) })
         try {
             awaitMessage(outbound, "ready")
             panel.runScript(
@@ -72,7 +72,7 @@ class WebviewE2ETest : BasePlatformTestCase() {
             ),
         )
         val outbound = ConcurrentLinkedQueue<String>()
-        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml(bridge, themeCss = dark) }) { outbound.add(it) }
+        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml(bridge, themeCss = dark) }, { outbound.add(it) })
         try {
             awaitMessage(outbound, "ready")
             panel.runScript(
@@ -100,7 +100,7 @@ class WebviewE2ETest : BasePlatformTestCase() {
     fun testWithoutEarlyBridgeTheHostHearsNothing() {
         assertTrue(JBCefApp.isSupported())
         val outbound = ConcurrentLinkedQueue<String>()
-        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml("window.__late = function(){ $bridge };") }) { outbound.add(it) }
+        val panel = StewartPanel({ bridge -> WebviewResources.webviewHtml("window.__late = function(){ $bridge };") }, { outbound.add(it) })
         try {
             val deadline = System.currentTimeMillis() + 3_000
             while (System.currentTimeMillis() < deadline) {

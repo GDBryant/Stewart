@@ -25,6 +25,7 @@ Cross-IDE AI assistant (v2 rebuild): shared TS core, VS Code + JetBrains hosts, 
 Active plans:
 - Atlassian integration (built M1–M7, 2026-12-06): `docs/ATLASSIAN_INTEGRATION_PLAN.md` — Jira/Confluence Cloud access via API token (Basic auth; browser SSO deferred: Atlassian 3LO needs a client secret); `@stewart/atlassian` module (layer 6) + lead-only `jira_*`/`confluence_*` tools (reads + gated `jira_comment`/`jira_transition` writes, per-issue category `ATLASSIAN:<KEY>`, D21 conversation grants), Settings → Integrations card; `atlassian_connect` tool for the "no access → prompt → connect" flow; `atlassian-plan` skill so a referenced Jira issue becomes a milestone plan; as-built: `docs/ai_docs/ARCHITECTURE_NOW.md` §3k + `PERMISSIONS.md` §External writes; buildable spec: `docs/ATLASSIAN_INTEGRATION_DESIGN.md`.
 - ACP channel plan (proposed): `docs/ACP_CHANNEL_PLAN.md` — generic Agent Client Protocol channel/engine (`devin acp` first target); spike questions, file checklist, test plan.
+- JetBrains webview routing (implemented, 2026-12-06): `docs/JETBRAINS_WEBVIEW_ROUTING_PLAN.md` — fix the Refresh Agents JCEF freeze with bounded dispatch, link-scoped requests, disposal-safe replies, and explicit health gates; as-built in `docs/ai_docs/ARCHITECTURE_NOW.md` §1 JetBrains entry.
 - Secret policy refactor (built, gaps open): `docs/SECRET_POLICY_REFACTOR_PLAN.md` — line-level redaction, persistent agent context, detector overhaul; buildable design spec: `docs/SECRET_POLICY_DESIGN.md`.
 
 `docs/ai_docs/` — living as-built docs:

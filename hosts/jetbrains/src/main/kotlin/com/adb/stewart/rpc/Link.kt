@@ -1,5 +1,6 @@
 package com.adb.stewart.rpc
 
+import com.adb.stewart.webview.RpcLink
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -23,7 +24,7 @@ class Link(
     private val input: InputStream,
     private val output: OutputStream,
     private val maxLineBytes: Int = MAX_LINE_BYTES,
-) {
+) : RpcLink {
     companion object {
         const val MAX_LINE_BYTES = 16 * 1024 * 1024
         private val json = Json { ignoreUnknownKeys = true }
@@ -39,7 +40,7 @@ class Link(
     private var reader: Thread? = null
 
     @Volatile
-    var closed = false
+    override var closed = false
         private set
 
     var onClose: ((String) -> Unit)? = null
@@ -62,20 +63,31 @@ class Link(
         )
     }
 
-    fun request(method: String, params: JsonElement? = null): CompletableFuture<JsonElement?> {
-        if (closed) {
-            return CompletableFuture<JsonElement?>().apply { completeExceptionally(IOException("rpc link closed")) }
-        }
-        val id = nextId.getAndIncrement()
+    fun request(method: String): CompletableFuture<JsonElement?> = request(method, null)
+
+    override fun request(method: String, params: JsonElement?): CompletableFuture<JsonElement?> {
         val fut = CompletableFuture<JsonElement?>()
-        synchronized(pending) { pending[id] = fut }
-        writeLine(
-            buildJsonObject {
-                put("id", JsonPrimitive(id))
-                put("method", JsonPrimitive(method))
-                if (params != null) put("params", params)
-            }.toString(),
-        )
+        val id: Long
+        synchronized(pending) {
+            if (closed) {
+                fut.completeExceptionally(IOException("rpc link closed"))
+                return fut
+            }
+            id = nextId.getAndIncrement()
+            pending[id] = fut
+        }
+        try {
+            writeLine(
+                buildJsonObject {
+                    put("id", JsonPrimitive(id))
+                    put("method", JsonPrimitive(method))
+                    if (params != null) put("params", params)
+                }.toString(),
+            )
+        } catch (e: Throwable) {
+            synchronized(pending) { pending.remove(id) }
+            fut.completeExceptionally(e)
+        }
         return fut
     }
 
@@ -84,14 +96,17 @@ class Link(
     }
 
     fun close(reason: String = "closed") {
-        if (closed) return
-        closed = true
-        val ps = synchronized(pending) { pending.values.toList().also { pending.clear() } }
+        val ps = synchronized(pending) {
+            if (closed) return
+            closed = true
+            pending.values.toList().also { pending.clear() }
+        }
         ps.forEach { it.completeExceptionally(IOException(reason)) }
         onClose?.invoke(reason)
     }
 
     private fun writeLine(line: String) {
+        if (closed) return
         try {
             synchronized(writeLock) {
                 output.write("$line\n".toByteArray(Charsets.UTF_8))

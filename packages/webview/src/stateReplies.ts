@@ -138,7 +138,7 @@ export class StoreReplies {
 
   /** Sidecar link came up after this panel loaded: clear the start error and re-run the load-time requests. */
   private onSidecarReady(): void {
-    this.patch({ lastError: undefined });
+    this.patch({ lastError: undefined, questions: [], approvals: [], refreshBusy: false, busyRunId: undefined });
     this.host.post({ type: "ready" });
     this.host.post({ type: "permissions.bypass" });
     this.host.post({ type: "slash.list" });
