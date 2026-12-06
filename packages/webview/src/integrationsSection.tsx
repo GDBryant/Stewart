@@ -45,7 +45,7 @@ function ConnectForm({ store, busy }: { store: Store; busy: boolean }) {
     setEnvImport(false);
   };
   return (
-    <div>
+    <div class="form-stack">
       <TextField label="Site URL (ATLASSIAN_API_BASE_URL)" placeholder="https://your-site.atlassian.net" value={site} onInput={setSite} />
       <TextField label="Email (ATLASSIAN_API_EMAIL)" placeholder="you@company.com" value={email} onInput={setEmail} />
       <TokenField envImport={envImport} token={token} onInput={setToken} />
@@ -60,7 +60,7 @@ function ConnectForm({ store, busy }: { store: Store; busy: boolean }) {
 
 function TextField({ label, placeholder, value, onInput }: { label: string; placeholder: string; value: string; onInput(v: string): void }) {
   return (
-    <label>{label}
+    <label class="field"><span>{label}</span>
       <input value={value} placeholder={placeholder} onInput={(e) => onInput((e.target as HTMLInputElement).value)} />
     </label>
   );
@@ -68,7 +68,7 @@ function TextField({ label, placeholder, value, onInput }: { label: string; plac
 
 function TokenField({ envImport, token, onInput }: { envImport: boolean; token: string; onInput(v: string): void }) {
   return (
-    <label>API token (ATLASSIAN_API_KEY)
+    <label class="field"><span>API token (ATLASSIAN_API_KEY)</span>
       {envImport ? (
         <span class="badge ok">token from .env</span>
       ) : (

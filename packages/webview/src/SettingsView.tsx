@@ -122,7 +122,7 @@ export function SettingsView({ store }: { store: Store }) {
           <button key={t} class={active === t ? "tab active" : "tab"} onClick={() => setActive(t)}>{t}</button>
         ))}
         <span class="spacer" />
-        <button class="small" disabled={store.state.refreshBusy} aria-busy={store.state.refreshBusy} onClick={() => store.refreshModels()}>Refresh models</button>
+        <button class="small" disabled={store.state.refreshBusy} aria-busy={store.state.refreshBusy} onClick={() => store.refreshModels()}>Refresh Agents</button>
         <button class="small" onClick={() => store.setWizardOpen(true)}>Run setup</button>
       </nav>
       <Fragment key={active}>{TAB_VIEWS[active]({ store, ...data })}</Fragment>

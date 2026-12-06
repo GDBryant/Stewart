@@ -70,10 +70,10 @@ describe("models refresh", () => {
     expect(store.state.refreshSummary).toBeUndefined();
   });
 
-  it("shows a Refresh models button in Settings that triggers the flow", () => {
+  it("shows a Refresh Agents button in Settings that triggers the flow", () => {
     const { bridge } = mk();
     openSettings(bridge);
-    fireEvent.click(screen.getByText("Refresh models"));
+    fireEvent.click(screen.getByText("Refresh Agents"));
     expect(bridge.sent).toContainEqual({ type: "models.refresh" });
   });
 
