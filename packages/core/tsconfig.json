@@ -10,6 +10,9 @@
   ],
   "references": [
     {
+      "path": "../../modules/atlassian"
+    },
+    {
       "path": "../../modules/catalog"
     },
     {

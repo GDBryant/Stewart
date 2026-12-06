@@ -114,6 +114,34 @@ describe("store helpers", () => {
   });
 });
 
+describe("integrations (atlassian sites)", () => {
+  const userSettings = `version: 1
+integrations:
+  atlassian:
+    sites:
+      - site: acme.atlassian.net
+        email: dev@acme.test
+`;
+  it("parses integrations.atlassian.sites from the user layer", () => {
+    const c = loadConfig({ "settings.yaml": userSettings }, undefined, {}, { trusted: true });
+    expect(c.errors).toEqual([]);
+    expect(c.settings.integrations?.atlassian?.sites).toEqual([{ site: "acme.atlassian.net", email: "dev@acme.test" }]);
+  });
+  it("defaults to no integrations when the user layer omits them", () => {
+    expect(loadConfig({}, undefined, {}, { trusted: true }).settings.integrations).toBeUndefined();
+  });
+  it("a project settings.yaml cannot inject integrations into the merged config", () => {
+    const project = `${userSettings}\n  hidden: true\n`;
+    const c = loadConfig({ "settings.yaml": userSettings }, { "settings.yaml": project }, {}, { trusted: true });
+    expect(c.settings.integrations?.atlassian?.sites).toEqual([{ site: "acme.atlassian.net", email: "dev@acme.test" }]);
+  });
+  it("a project settings.yaml cannot wipe the user's integrations", () => {
+    const project = "version: 1\nintegrations: {}\n";
+    const c = loadConfig({ "settings.yaml": userSettings }, { "settings.yaml": project }, {}, { trusted: true });
+    expect(c.settings.integrations?.atlassian?.sites).toEqual([{ site: "acme.atlassian.net", email: "dev@acme.test" }]);
+  });
+});
+
 describe("qualification + role agent/secondary schema", () => {
   it("parses modelCaps.qualified and role kind/needs/agent/secondary with defaults", () => {
     const channels = `version: 1\nitems:\n  - id: c\n    type: ollama\n    modelCaps:\n      m:\n        qualified:\n          agent: { passed: true, at: 1, version: 2, detail: ok }\n          function: { passed: false, at: 2, version: 2 }\n`;

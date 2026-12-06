@@ -1,0 +1,425 @@
+// M3: atlassianTools — connect flow, jira_issue, jira_search; projection + DATA_MARKER.
+import { describe, expect, it, vi } from "vitest";
+import { streamOf, type Fetcher } from "@stewart/kernel";
+import type { Tool, ToolExecCtx } from "@stewart/tools";
+import { atlassianTools, DATA_MARKER, projectOutput } from "../src/api.js";
+import { AtlassianCredentials } from "../src/credentials.js";
+import type { Interaction, Prompt } from "@stewart/interaction";
+
+const SITE = "https://example.atlassian.net";
+const ISSUE = {
+  key: "BBO-99",
+  fields: {
+    summary: "Duplicate records",
+    status: { name: "In Development", statusCategory: { key: "indeterminate" } },
+    issuetype: { name: "Story" },
+    assignee: { displayName: "Example User" },
+    reporter: { displayName: "Example User" },
+    description: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "Desc body" }] }] },
+  },
+};
+const ISSUE_URL = `${SITE}/rest/api/3/issue/BBO-99?fields=summary,description,status,issuetype,assignee,reporter,parent,labels`;
+const COMMENTS = { comments: [{ id: "1", author: { displayName: "Example User" }, created: "2026-01-01T00:00:00.000+0200", body: { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "a comment" }] }] } }] };
+const COMMENTS_URL = `${SITE}/rest/api/3/issue/BBO-99/comment?orderBy=-created&maxResults=10`;
+const TRANSITIONS = { transitions: [{ id: "4", name: "Deployment Ready", to: { name: "QA Deployment Ready" } }] };
+const TRANSITIONS_URL = `${SITE}/rest/api/3/issue/BBO-99/transitions`;
+const SEARCH_URL = `${SITE}/rest/api/3/search/jql`;
+const SEARCH = { isLast: true, issues: [{ key: "BBO-100", fields: { summary: "Fix bug", status: { name: "To Do" }, assignee: { displayName: "Example User" } } }] };
+const PAGE_URL = `${SITE}/wiki/api/v2/pages/998408194?expand=body.storage`;
+const PAGE_CHILDREN_URL = `${SITE}/wiki/api/v2/pages/998408194/direct-children?limit=50`;
+const CQL_URL = (limit: number) => `${SITE}/wiki/rest/api/search?cql=type%20%3D%20page&limit=${limit}`;
+const CONF_PAGE = { id: "998408194", title: "Aurora Delivery Report", body: { storage: { value: "<p><strong>Status:</strong> ON TRACK</p>" } }, _links: { webui: "/spaces/BO/pages/998408194/Aurora+Report" } };
+const CONF_CHILDREN = { results: [{ id: "163901", title: "Meeting notes", type: "page" }] };
+const CONF_CQL = { results: [{ content: { id: "998408194", title: "Aurora Delivery Report", type: "page", space: { key: "BO" }, _links: { webui: "/spaces/BO/pages/998408194/Aurora+Report" } } }], totalSize: 1 };
+
+interface CredsOpts {
+  routes?: Record<string, string>;
+  connected?: boolean;
+  status?: "connected" | "not_authenticated";
+  fetch?: Fetcher;
+}
+
+async function creds(opts: CredsOpts & { token?: string } = {}): Promise<AtlassianCredentials> {
+  const token = opts.token ?? "tok";
+  const routeMap = opts.routes ?? {};
+  const fetch: Fetcher = opts.fetch ?? (async (url) => {
+    const body = routeMap[url];
+    if (body === undefined) throw new Error(`no route for ${url}`);
+    return { status: 200, headers: {}, body: streamOf([body]) };
+  });
+  const secretValues: Record<string, string> = {};
+  const c = new AtlassianCredentials({
+    fetch,
+    secretValues: { set: (k, v) => void (secretValues[k] = v), delete: (k) => void delete secretValues[k] },
+    saveSites: async () => {},
+  });
+  if (opts.status === "connected" || opts.connected) {
+    const secrets = { get: async () => token, set: async () => {}, delete: async () => {} };
+    await c.syncFromConfig([{ site: "example.atlassian.net", email: "you@" }], secrets);
+  } else if (opts.status === "not_authenticated") {
+    await c.syncFromConfig([{ site: "example.atlassian.net", email: "you@" }], { get: async () => undefined, set: async () => {}, delete: async () => {} });
+  }
+  return c;
+}
+
+const R = (o: CredsOpts): CredsOpts => ({ ...o, routes: { ...(o.routes ?? {}), [ISSUE_URL]: JSON.stringify(ISSUE), [COMMENTS_URL]: JSON.stringify(COMMENTS), [TRANSITIONS_URL]: JSON.stringify(TRANSITIONS) } });
+
+function interactionWith(answer: string): Interaction & { prompts: Prompt<string>[] } {
+  const prompts: Prompt<string>[] = [];
+  const ask = vi.fn(async (p: Prompt<string>) => {
+    prompts.push(p);
+    return { kind: "answered" as const, value: answer };
+  });
+  return { ask, prompts } as unknown as Interaction & { prompts: Prompt<string>[] };
+}
+
+function toolByName(tools: Tool[], name: string): Tool {
+  const t = tools.find((x) => x.spec.name === name);
+  if (!t) throw new Error(`tool ${name} not found; have ${tools.map((x) => x.spec.name).join(",")}`);
+  return t;
+}
+
+async function run(t: Tool, args: Record<string, unknown>, ctx?: ToolExecCtx): Promise<string> {
+  return (await t.execute(args as never, null, new AbortController().signal, ctx)) as string;
+}
+
+const deps = (c: AtlassianCredentials, answer = "Skip") => ({ credentials: c, interaction: interactionWith(answer), sessionId: "s1", runId: "r1", roleId: "lead" });
+
+describe("atlassianTools", () => {
+  it("read-tool and connect descriptions name the atlassian-plan skill (D5)", async () => {
+    const c = await creds(R({ status: "connected" }));
+    for (const name of ["atlassian_connect", "jira_issue"]) {
+      expect(toolByName(atlassianTools(deps(c)), name).spec.description).toContain("load_skill atlassian-plan");
+    }
+  });
+
+  it("exposes only atlassian_connect when no site is connected", async () => {
+    const c = await creds({});
+    const tools = atlassianTools(deps(c));
+    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect"]);
+  });
+
+  it("exposes connect + jira read + confluence read + jira write tools when a site is connected", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c));
+    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition"]);
+  });
+});
+
+describe("atlassian_connect", () => {
+  it("asks the user and reports the connected site", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c, "I've connected it"));
+    const out = await run(toolByName(tools, "atlassian_connect"), { reason: "read BBO-99" });
+    expect(out).toContain("example.atlassian.net");
+  });
+
+  it("returns the fixed message when the session already skipped", async () => {
+    const c = await creds(R({ status: "connected" }));
+    c.markSkipped("s1");
+    const tools = atlassianTools(deps(c));
+    const out = await run(toolByName(tools, "atlassian_connect"), { reason: "x" });
+    expect(out).toContain("Do not invent");
+  });
+
+  it("records Skip and reuses the stored decision on a later call", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c, "Skip"));
+    const t = toolByName(tools, "atlassian_connect");
+    const first = await run(t, { reason: "x" });
+    expect(first).toContain("Do not invent");
+    expect(c.isSkipped("s1")).toBe(true);
+    const second = await run(t, { reason: "x" });
+    expect(second).toContain("Do not invent");
+  });
+
+  it("shows the rejected-token site in the prompt when one is not_authenticated", async () => {
+    const c = await creds(R({ status: "not_authenticated" }));
+    const inter = interactionWith("I've connected it");
+    const tools = atlassianTools({ credentials: c, interaction: inter, sessionId: "s1", runId: "r1", roleId: "lead" });
+    await run(toolByName(tools, "atlassian_connect"), { reason: "read a ticket" });
+    const p = inter.prompts[0] as Extract<Prompt<string>, { kind: "question" }>;
+    expect(p.topic).toBe("atlassian_access");
+    expect(p.question).toContain("rejected or has expired");
+    expect(p.question).toContain("example.atlassian.net");
+    expect(p.options).toEqual(["I've connected it", "Skip"]);
+  });
+});
+
+describe("jira_issue", () => {
+  it("reads the issue and prepends the DATA_MARKER", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c));
+    const out = await run(toolByName(tools, "jira_issue"), { key: "bbo-99" });
+    expect(out.startsWith(DATA_MARKER)).toBe(true);
+    expect(out).toContain("BBO-99: Duplicate records");
+    expect(out).toContain("Status: In Development (indeterminate)");
+    expect(out).toContain("Desc body");
+    expect(out).toContain("a comment");
+    expect(out).toContain("Deployment Ready → QA Deployment Ready");
+  });
+
+  it("redacts via ctx.projectText and flags ctx.projected", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c));
+    const ctx: ToolExecCtx = {
+      projectText: (text) => ({ status: "redacted", text: text.replace("Desc body", "[REDACTED]"), count: 1, kinds: ["password"] }),
+    };
+    const out = await run(toolByName(tools, "jira_issue"), { key: "bbo-99" }, ctx);
+    expect(out).toContain("[REDACTED]");
+    expect(out).not.toContain("Desc body");
+    expect(ctx.projected).toBe(true);
+  });
+
+  it("fails with a fixed message when output is uninspectable", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c));
+    const ctx: ToolExecCtx = { projectText: () => ({ status: "uninspectable", reason: "binary" }) };
+    await expect(run(toolByName(tools, "jira_issue"), { key: "bbo-99" }, ctx)).rejects.toThrow(/inspect/);
+  });
+
+  it("401 returns actionable text and does not leak the token", async () => {
+    const fetch: Fetcher = async () => ({ status: 401, headers: {}, body: streamOf(["Client must be authenticated to access this resource."]) });
+    const c = await creds({ status: "connected", fetch, token: "sekrit-token" });
+    const tools = atlassianTools(deps(c));
+    const e = await run(toolByName(tools, "jira_issue"), { key: "BBO-99" }).catch((x) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(String(e.message)).toMatch(/atlassian_connect|rejected/);
+    expect(String(e.message)).not.toContain("sekrit-token");
+  });
+
+  it("404 returns a no-retry not-found message", async () => {
+    const fetch: Fetcher = async (url) => {
+      if (url === ISSUE_URL) return { status: 404, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["Issue does not exist or you do not have permission to see it."] })]) };
+      return { status: 200, headers: {}, body: streamOf([JSON.stringify({ transitions: [] })]) };
+    };
+    const c = await creds({ status: "connected", fetch });
+    const tools = atlassianTools(deps(c));
+    const e = await run(toolByName(tools, "jira_issue"), { key: "BBO-99" }).catch((x) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(String(e.message)).toMatch(/not found|permission/);
+  });
+
+  it("rejects an invalid key before any network call", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c));
+    await expect(run(toolByName(tools, "jira_issue"), { key: "nope" })).rejects.toThrow(/Jira issue key/);
+  });
+
+  it("with multiple connected sites, refuses without an explicit site and resolves with one", async () => {
+    const routeMap: Record<string, string> = { [ISSUE_URL]: JSON.stringify(ISSUE), [COMMENTS_URL]: JSON.stringify(COMMENTS), [TRANSITIONS_URL]: JSON.stringify(TRANSITIONS) };
+    const fetch: Fetcher = async (url) => {
+      const body = routeMap[url];
+      if (body === undefined) throw new Error(`no route for ${url}`);
+      return { status: 200, headers: {}, body: streamOf([body]) };
+    };
+    const secretValues: Record<string, string> = {};
+    const c = new AtlassianCredentials({ fetch, secretValues: { set: (k, v) => void (secretValues[k] = v), delete: (k) => void delete secretValues[k] }, saveSites: async () => {} });
+    const secrets = { get: async () => "tok", set: async () => {}, delete: async () => {} };
+    await c.syncFromConfig([{ site: "example.atlassian.net", email: "you@" }, { site: "other.atlassian.net", email: "you@" }], secrets);
+    const tools = atlassianTools(deps(c));
+    const t = toolByName(tools, "jira_issue");
+    await expect(run(t, { key: "BBO-99" })).rejects.toThrow(/Multiple Atlassian sites/);
+    const out = await run(t, { key: "BBO-99", site: "example.atlassian.net" });
+    expect(out).toContain("BBO-99: Duplicate records");
+  });
+});
+
+describe("jira_search", () => {
+  it("returns a compact table", async () => {
+    const c = await creds(R({ status: "connected", routes: { [SEARCH_URL]: JSON.stringify(SEARCH) } }));
+    const tools = atlassianTools(deps(c));
+    const out = await run(toolByName(tools, "jira_search"), { jql: "project = BBO" });
+    expect(out.startsWith(DATA_MARKER)).toBe(true);
+    expect(out).toContain("BBO-100 | To Do | Example User | Fix bug");
+  });
+
+  it("refuses an empty JQL", async () => {
+    const c = await creds(R({ status: "connected", routes: { [SEARCH_URL]: JSON.stringify(SEARCH) } }));
+    const tools = atlassianTools(deps(c));
+    await expect(run(toolByName(tools, "jira_search"), { jql: "  " })).rejects.toThrow(/non-empty/);
+  });
+
+  it("clamps maxResults to 1..50", async () => {
+    const c = await creds(R({ status: "connected", routes: { [SEARCH_URL]: JSON.stringify(SEARCH) } }));
+    const tools = atlassianTools(deps(c));
+    const out = await run(toolByName(tools, "jira_search"), { jql: "project = BBO", maxResults: 999 });
+    expect(out).toContain("BBO-100");
+  });
+});
+
+describe("confluence_page", () => {
+  const conf = (extra: Record<string, string> = {}) =>
+    creds({ status: "connected", routes: { [PAGE_URL]: JSON.stringify(CONF_PAGE), [PAGE_CHILDREN_URL]: JSON.stringify(CONF_CHILDREN), ...extra } });
+
+  it("reads the page (id, title, converted body, children) and prepends the DATA_MARKER", async () => {
+    const c = await conf();
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: "998408194" });
+    expect(out.startsWith(DATA_MARKER)).toBe(true);
+    expect(out).toContain("998408194: Aurora Delivery Report");
+    expect(out).toContain(`URL: ${SITE}/wiki/spaces/BO/pages/998408194/Aurora+Report`);
+    expect(out).toContain("**Status:** ON TRACK");
+    expect(out).toContain("Children (1):");
+    expect(out).toContain("163901: Meeting notes (https://example.atlassian.net/wiki/pages/viewpage.action?pageId=163901)");
+  });
+
+  it("accepts a full page URL and resolves its site", async () => {
+    const c = await conf();
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: `${SITE}/wiki/spaces/BO/pages/998408194/Aurora+Report` });
+    expect(out).toContain("998408194: Aurora Delivery Report");
+  });
+
+  it("a bodyless page prints the fixed do-not-guess line, not invented text", async () => {
+    const bodyless = `${SITE}/wiki/api/v2/pages/1?expand=body.storage`;
+    const bodylessKids = `${SITE}/wiki/api/v2/pages/1/direct-children?limit=50`;
+    const c = await conf({ [bodyless]: JSON.stringify({ id: "1", title: "T", body: {}, _links: { webui: "/x" } }), [bodylessKids]: JSON.stringify(CONF_CHILDREN) });
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: "1" });
+    expect(out).toContain("(body not returned by the API");
+  });
+
+  it("404 returns a no-retry not-found message", async () => {
+    const fetch: Fetcher = async () => ({ status: 404, headers: {}, body: streamOf(["Page does not exist or you do not have permission to see it."]) });
+    const c = await creds({ status: "connected", fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: "998408194" }).catch((x) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(String(e.message)).toMatch(/not found|permission/i);
+  });
+
+  it("rejects a non-id, non-URL page before any network call", async () => {
+    const c = await conf();
+    await expect(run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: "hello" })).rejects.toThrow(/page/);
+  });
+});
+
+describe("confluence_search", () => {
+  const conf = (limit = 15) => creds({ status: "connected", routes: { [CQL_URL(limit)]: JSON.stringify(CONF_CQL) } });
+
+  it("returns a compact table with totalSize", async () => {
+    const c = await conf();
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_search"), { cql: "type = page" });
+    expect(out.startsWith(DATA_MARKER)).toBe(true);
+    expect(out).toContain("998408194 | BO | Aurora Delivery Report");
+    expect(out).toContain("1 of 1 matches");
+  });
+
+  it("refuses an empty CQL before any network call", async () => {
+    const c = await conf();
+    await expect(run(toolByName(atlassianTools(deps(c)), "confluence_search"), { cql: "  " })).rejects.toThrow(/cql must not be empty/);
+  });
+
+  it("clamps maxResults to 1..25", async () => {
+    const c = await conf(25);
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_search"), { cql: "type = page", maxResults: 999 });
+    expect(out).toContain("Aurora Delivery Report");
+  });
+});
+
+describe("jira_comment", () => {
+  const COMMENT_URL = `${SITE}/rest/api/3/issue/BBO-99/comment`;
+  const POSTED = { id: "63124" };
+  const commentCreds = (over: CredsOpts = {}) =>
+    creds({ status: "connected", routes: { [COMMENT_URL]: JSON.stringify(POSTED) }, ...over });
+
+  it("preview is kind other with the per-issue category and the external group (D16/D21)", async () => {
+    const c = await commentCreds();
+    const t = toolByName(atlassianTools(deps(c)), "jira_comment");
+    expect(t.requiresApproval).toBe(true);
+    expect(t.category).toBe("ATLASSIAN");
+    expect(await t.preview!({ key: "bbo-99", body: "hi" })).toEqual({ kind: "other", category: "ATLASSIAN:BBO-99", external: { group: "ATLASSIAN" } });
+    // invalid key → bare category, still external
+    expect(await t.preview!({ key: "not a key", body: "hi" })).toEqual({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } });
+  });
+
+  it("posts the ADF body and reports the comment id", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, body: init.body });
+      return { status: 200, headers: {}, body: streamOf([JSON.stringify(POSTED)]) };
+    };
+    const c = await commentCreds({ fetch });
+    const out = await run(toolByName(atlassianTools(deps(c)), "jira_comment"), { key: "BBO-99", body: "hello\nworld" });
+    expect(out).toBe("Comment added to BBO-99 (id: 63124).");
+    const posted = JSON.parse(calls[0].body!);
+    expect(calls[0].url).toBe(COMMENT_URL);
+    expect(posted.body.type).toBe("doc");
+    expect(JSON.stringify(posted.body)).toContain("hello");
+  });
+
+  it("refuses a secret-flagged body with no network call (D17)", async () => {
+    const calls: { url: string }[] = [];
+    const fetch: Fetcher = async (url) => { calls.push({ url }); return { status: 200, headers: {}, body: streamOf([JSON.stringify(POSTED)]) }; };
+    const c = await commentCreds({ fetch });
+    const ctx: ToolExecCtx = { projectText: () => ({ status: "redacted", text: "x" }) };
+    await expect(run(toolByName(atlassianTools(deps(c)), "jira_comment"), { key: "BBO-99", body: "pw: hunter2" }, ctx)).rejects.toThrow(/secret/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not retry a 5xx (D12): the first failed POST is the only request", async () => {
+    let n = 0;
+    const fetch: Fetcher = async () => {
+      n++;
+      return { status: 500, headers: {}, body: streamOf(["boom"]) };
+    };
+    const c = await commentCreds({ fetch });
+    await expect(run(toolByName(atlassianTools(deps(c)), "jira_comment"), { key: "BBO-99", body: "hi" })).rejects.toThrow(/500|upstream/i);
+    expect(n).toBe(1);
+  });
+
+  it("rejects an invalid key and an empty body before any network call", async () => {
+    const calls: { url: string }[] = [];
+    const fetch: Fetcher = async (url) => { calls.push({ url }); return { status: 200, headers: {}, body: streamOf([JSON.stringify(POSTED)]) }; };
+    const c = await commentCreds({ fetch });
+    const t = toolByName(atlassianTools(deps(c)), "jira_comment");
+    await expect(run(t, { key: "nope", body: "hi" })).rejects.toThrow(/invalid/i);
+    await expect(run(t, { key: "BBO-99", body: "  " })).rejects.toThrow(/non-empty/);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("jira_transition", () => {
+  const TRANSITION_URL = `${SITE}/rest/api/3/issue/BBO-99/transitions`;
+  const transitionCreds = (over: CredsOpts = {}) =>
+    creds({ status: "connected", routes: { [TRANSITION_URL]: JSON.stringify(TRANSITIONS), [`${SITE}/rest/api/3/issue/BBO-99/comment?orderBy=-created&maxResults=10`]: JSON.stringify(COMMENTS) }, ...over });
+
+  it("preview is kind other with the per-issue category and the external group", async () => {
+    const c = await transitionCreds();
+    const t = toolByName(atlassianTools(deps(c)), "jira_transition");
+    expect(t.requiresApproval).toBe(true);
+    expect(await t.preview!({ key: "BBO-99", transitionId: "4" })).toEqual({ kind: "other", category: "ATLASSIAN:BBO-99", external: { group: "ATLASSIAN" } });
+  });
+
+  it("transitions when the id is in the live allowed set", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, body: init.body });
+      const body = calls.length === 1 ? JSON.stringify(TRANSITIONS) : "{}";
+      return { status: 200, headers: {}, body: streamOf([body]) };
+    };
+    const c = await transitionCreds({ fetch });
+    const out = await run(toolByName(atlassianTools(deps(c)), "jira_transition"), { key: "BBO-99", transitionId: "4" });
+    expect(out).toBe("Transitioned BBO-99 via Deployment Ready → QA Deployment Ready.");
+    expect(JSON.parse(calls[1].body!)).toEqual({ transition: { id: "4" } });
+  });
+
+  it("rejects an id not in the allowed set, listing the allowed ones, with no POST", async () => {
+    const calls: { url: string }[] = [];
+    const fetch: Fetcher = async (url) => { calls.push({ url }); return { status: 200, headers: {}, body: streamOf([JSON.stringify(TRANSITIONS)]) }; };
+    const c = await transitionCreds({ fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "jira_transition"), { key: "BBO-99", transitionId: "9" }).catch((x) => x);
+    expect(String(e.message)).toContain("Invalid transitionId '9' for BBO-99");
+    expect(String(e.message)).toContain("4 (Deployment Ready → QA Deployment Ready)");
+    // only the GET transitions call happened
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("projectOutput", () => {
+  it("caps long text and marks the truncation", () => {
+    const out = projectOutput("x".repeat(20_000));
+    expect(out).toContain("[truncated 8000 chars]");
+  });
+
+  it("without a projector, returns raw text under the marker", () => {
+    expect(projectOutput("hello")).toBe(`${DATA_MARKER}\nhello`);
+  });
+});

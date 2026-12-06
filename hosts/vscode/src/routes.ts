@@ -81,6 +81,10 @@ const ROUTES: Record<string, Handler> = {
   "setup.review": setupStaged,
   "setup.approve": setupStaged,
   "setup.undo": setupStaged,
+  "integrations.atlassian.status": setupStaged,
+  "integrations.atlassian.connect": setupStaged,
+  "integrations.atlassian.disconnect": setupStaged,
+  "integrations.atlassian.readEnv": setupStaged,
   "skills.open": async (ctx, m) => {
     const file = path.join(await ctx.host.userConfigDir(), "skills", `${String(m.id)}.md`);
     try {
@@ -103,6 +107,8 @@ const ERROR_REPLY: Record<string, (message: string) => Record<string, unknown>> 
   "models.refresh": (error) => ({ type: "models.refresh.result", ok: false, error }),
   "chat.send": (error) => ({ type: "chat.send.result", ok: false, error }),
   "chat.steer": (error) => ({ type: "chat.steer.result", ok: false, reason: error }),
+  "integrations.atlassian.connect": (error) => ({ type: "integrations.atlassian.connect.result", ok: false, error }),
+  "integrations.atlassian.disconnect": (error) => ({ type: "integrations.atlassian.disconnect.result", ok: false, error }),
 };
 
 const fallback: Handler = async (ctx, m) => {

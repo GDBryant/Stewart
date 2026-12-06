@@ -270,4 +270,28 @@ describe("routes", () => {
     await s.run({ type: "models.refresh" });
     expect(s.posted).toEqual([{ type: "models.refresh.result", ok: false, error: "write failed" }]);
   });
+
+  for (const t of ["integrations.atlassian.status", "integrations.atlassian.connect", "integrations.atlassian.disconnect", "integrations.atlassian.readEnv"]) {
+    it(`routes ${t} and replies ${t}.result`, async () => {
+      const s = setup();
+      s.results.set(t, { ok: true });
+      await s.run({ type: t, site: "acme.atlassian.net", projectId: "spoof" });
+      expect(s.dispatchCalls[0]).toEqual({ method: t, params: { type: t, site: "acme.atlassian.net", projectId: PROJECT_ID } });
+      expect(s.posted[0]).toEqual({ type: `${t}.result`, ok: true });
+    });
+  }
+
+  it("integrations.atlassian.connect failure posts a typed result, not a generic error", async () => {
+    const s = setup();
+    s.core.dispatch.mockRejectedValueOnce(new Error("token rejected or expired"));
+    await s.run({ type: "integrations.atlassian.connect", site: "acme.atlassian.net" });
+    expect(s.posted).toEqual([{ type: "integrations.atlassian.connect.result", ok: false, error: "token rejected or expired" }]);
+  });
+
+  it("integrations.atlassian.disconnect failure posts a typed result", async () => {
+    const s = setup();
+    s.core.dispatch.mockRejectedValueOnce(new Error("unknown site"));
+    await s.run({ type: "integrations.atlassian.disconnect", siteRef: "acme.atlassian.net" });
+    expect(s.posted).toEqual([{ type: "integrations.atlassian.disconnect.result", ok: false, error: "unknown site" }]);
+  });
 });

@@ -92,6 +92,8 @@ class WebviewRouter(
             "setup.session.start", "setup.session.get", "setup.session.update", "setup.session.advance", "setup.session.back",
             "setup.session.cancel", "setup.session.addChannel", "setup.session.removeChannel", "setup.review", "setup.approve",
             "setup.undo", "models.refresh" -> reply(type, withProject(m), "$type.result")
+            "integrations.atlassian.status", "integrations.atlassian.connect", "integrations.atlassian.disconnect", "integrations.atlassian.readEnv" ->
+                reply(type, withProject(m), "$type.result")
             "setup.probe.start", "setup.probe.status", "setup.probe.cancel", "setup.probe.retry" ->
                 reply(type, withProject(m), "setup.probe.result")
             "channel.test" -> reply(type, withProject(m), "channel.test.result", echo(m, "channelId"))
@@ -128,6 +130,8 @@ class WebviewRouter(
     private fun errorResult(type: String, message: String): JsonObject = when (type) {
         "chat.send" -> JsonObject(mapOf("type" to JsonPrimitive("chat.send.result"), "ok" to JsonPrimitive(false), "error" to JsonPrimitive(message)))
         "chat.steer" -> JsonObject(mapOf("type" to JsonPrimitive("chat.steer.result"), "ok" to JsonPrimitive(false), "reason" to JsonPrimitive(message)))
+        "integrations.atlassian.connect", "integrations.atlassian.disconnect" ->
+            JsonObject(mapOf("type" to JsonPrimitive("$type.result"), "ok" to JsonPrimitive(false), "error" to JsonPrimitive(message)))
         else -> errorMsg(message)
     }
 

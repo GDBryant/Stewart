@@ -6,7 +6,9 @@
   "maxLines": 500,
   "softAllow": [
     { "path": "modules/setup/src/probe.ts", "reason": "9 lines over; registry and execution are one unit" },
-    { "path": "packages/webview/src/state.ts", "reason": "thin bridge-command facade; no cohesive group left" }
+    { "path": "packages/webview/src/state.ts", "reason": "thin bridge-command facade; no cohesive group left" },
+    { "path": "packages/protocol/src/index.ts", "reason": "single wire-registry file (CoreRequests + METHOD_REGISTRY must stay in sync); integrations.atlassian entries +1 line over" },
+    { "path": "modules/atlassian/src/tools.ts", "reason": "seven tools share one deps/preview/resolve scaffolding; splitting by tool would duplicate it" }
   ],
   "forbidden": [
     {

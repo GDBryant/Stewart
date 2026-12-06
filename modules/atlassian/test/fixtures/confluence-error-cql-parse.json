@@ -1,0 +1,10 @@
+{
+ "data": {
+  "authorized": true,
+  "errors": [],
+  "successful": true,
+  "valid": true
+ },
+ "message": "com.atlassian.confluence.api.service.exceptions.api.BadRequestException: Could not parse cql : ",
+ "statusCode": 400
+}

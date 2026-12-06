@@ -7,6 +7,7 @@ import { planSummary, revertSession, showFileDiff } from "./planOps.js";
 import { drivePlan, leadContract } from "./planDrive.js";
 import { abortRace, AbortedRun, err, newRunState, lastUserText, runOutcome, type RunState } from "./turnState.js";
 import { failedRunEvent, finishedEvent } from "./runEvents.js";
+import { Grants } from "@stewart/permissions";
 import type { TaskResult } from "./taskTypes.js";
 import { dropSessionArtifacts, persistTurn } from "./persist.js";
 import type { SessionDeps, SendRequest } from "./sessionTypes.js";
@@ -18,6 +19,8 @@ export class SessionService {
   private history?: ChatHistoryStore;
   private readonly active = new Map<string, RunState>();
   private readonly chains = new Map<string, Promise<void>>();
+  /** D21 conversation grants: per session, memory only (a core restart asks again), dropped with the session. */
+  private readonly convGrants = new Map<string, Grants>();
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -86,6 +89,13 @@ export class SessionService {
     if (this.chains.get(sessionId) === settled) this.chains.delete(sessionId);
   }
 
+  /** The session's D21 conversation grants (external-write "Always"), created on first use, dropped with the session. */
+  private convFor(sessionId: string): Grants {
+    let g = this.convGrants.get(sessionId);
+    if (!g) { g = new Grants(); this.convGrants.set(sessionId, g); }
+    return g;
+  }
+
   private async persist(w: TurnWork): Promise<void> {
     await persistTurn(this.deps.host, w);
   }
@@ -100,6 +110,7 @@ export class SessionService {
       const lead = leadRole(this.deps.config());
       const env = this.turnEnv();
       const w = await turnWork(env, runId, sessionId, { rs, lead });
+      w.convGrants = this.convFor(sessionId);
       w.transcript.push({ role: "user", content: req.text, images: req.images?.length ? req.images : undefined });
       bus.emit({ kind: "run.started", runId, roleId: lead.id, title: req.text.slice(0, 60) });
       const res = await task(env, w, { goal: lastUserText(w.transcript), contract: leadContract(this.deps.config, w.declared), planTool: true });
@@ -153,6 +164,7 @@ export class SessionService {
     try {
       const lead = leadRole(this.deps.config());
       const w = await turnWork(this.turnEnv(), runId, sessionId, { rs, lead });
+      w.convGrants = this.convFor(sessionId);
       const plan = await w.plan.resumePlan();
       if (!plan) {
         this.requeueSteers(sessionId, rs, false);
@@ -221,6 +233,7 @@ export class SessionService {
     try {
       await this.enqueue(sessionId, async () => {
         await (await this.historyStore()).delete(sessionId);
+        this.convGrants.delete(sessionId);
       });
     } catch (e) {
       const reason = err(e);

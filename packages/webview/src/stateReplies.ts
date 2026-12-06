@@ -1,5 +1,5 @@
 import { STEWART_GUIDANCE_MARKER } from "@stewart/protocol";
-import type { Inbound, StoredMessage } from "./bridge.js";
+import type { AtlassianSiteStatus, Inbound, StoredMessage } from "./bridge.js";
 import type { ChatItem, HandlerHost, PlanState, State } from "./stateTypes.js";
 import { planCardItem } from "./runFinished.js";
 
@@ -62,6 +62,11 @@ export class StoreReplies {
     },
     "setup.qualify.result": (m) =>
       this.patch({ qualResults: { ...this.state.qualResults, [`${m.channel}:${m.model}`]: { agent: m.agent, function: m.function, error: m.error } } }),
+    "integrations.atlassian.status.result": (m) => this.patch({ atlassianSites: m.sites }),
+    "integrations.atlassian.connect.result": (m) => this.onAtlassianResult(m),
+    "integrations.atlassian.disconnect.result": (m) => this.onAtlassianResult(m),
+    "integrations.atlassian.readEnv.result": (m) =>
+      this.patch({ atlassianEnv: { found: m.found, site: m.site, email: m.email, hasToken: m.hasToken, missing: m.missing, error: m.error } }),
     "setup.recommend.result": (m) => this.onRecommendResult(m),
     "models.refresh.result": (m) => this.onRefreshResult(m),
     error: (m) => this.onErrorReply(m),
@@ -88,6 +93,14 @@ export class StoreReplies {
   private onChannelResult(m: { ok: boolean; error?: string }): void {
     this.patch({ setupChannelError: m.ok ? undefined : (m.error ?? "could not change the channel") });
     this.host.post({ type: "config.get" });
+  }
+
+  private onAtlassianResult(m: { ok: boolean; sites?: AtlassianSiteStatus[]; error?: string }): void {
+    this.patch({
+      atlassianBusy: false,
+      atlassianSites: m.sites ?? this.state.atlassianSites,
+      atlassianError: m.ok ? undefined : (m.error ?? "the connection failed"),
+    });
   }
 
   private onReviewResult(m: Extract<Reply, { type: "setup.review.result" }>): void {

@@ -1,0 +1,102 @@
+{
+ "_links": {
+  "base": "https://example.atlassian.net/wiki",
+  "context": "/wiki",
+  "next": "/rest/api/search?next=true&cursor=_t_WyJcdDk5Njc2OTc5MyBoOkooIzAwTVVJTShcIiNxJyghQC8gY3AiXQ%3D%3D_h_W10%3D&limit=3&start=5&cql=type%3Dpage",
+  "prev": "/rest/api/search?prev=true&limit=2&start=0&cql=type%3Dpage",
+  "self": "https://example.atlassian.net/wiki/rest/api/search?cql=type%3Dpage"
+ },
+ "archivedResultCount": 0,
+ "cqlQuery": "type = page",
+ "limit": 3,
+ "results": [
+  {
+   "breadcrumbs": [],
+   "content": {
+    "_expandable": {
+     "ancestors": "",
+     "body": "",
+     "children": "",
+     "container": "",
+     "descendants": "",
+     "extensions": "",
+     "history": "/rest/api/content/998408194/history",
+     "metadata": "",
+     "operations": "",
+     "space": "/rest/api/space/BO",
+     "version": ""
+    },
+    "_links": {
+     "self": "https://example.atlassian.net/wiki/rest/api/content/998408194",
+     "tinyui": "/x/AoCCOw",
+     "webui": "/spaces/BO/pages/998408194/Aurora+Delivery+Report+for+Week+Ending+23+October+2026"
+    },
+    "childTypes": {},
+    "id": "998408194",
+    "macroRenderedOutput": {},
+    "restrictions": {},
+    "status": "current",
+    "title": "Aurora Delivery Report for Week Ending 23 October 2026",
+    "type": "page"
+   },
+   "entityType": "content",
+   "excerpt": "Reporting Period: Week Ending 23 October 2026\nPrepared for: Retailer / Aurora Programme Stakeholders\nPrepared by: Reviewer Two\n\nOverall Programme Status: ON TRACK WITH TARGETED FOCUS AREAS \ud83d\udfe2\n1. Executive Summary\nPhase 1 (Canteen Deployment) and Phase 2 (Frontline Baseline) have been released, with Canteen requiring a new Bug fix, which is currently being",
+   "friendlyLastModified": "Oct 23, 2026",
+   "iconCssClass": "aui-icon content-type-page",
+   "lastModified": "2026-10-23T15:18:28.000Z",
+   "resultGlobalContainer": {
+    "displayUrl": "/spaces/BO",
+    "title": "Retailer Project"
+   },
+   "score": 0.0,
+   "title": "Aurora Delivery Report for Week Ending 23 October 2026",
+   "url": "/spaces/BO/pages/998408194/Aurora+Delivery+Report+for+Week+Ending+23+October+2026"
+  },
+  {
+   "breadcrumbs": [],
+   "content": {
+    "_expandable": {
+     "ancestors": "",
+     "body": "",
+     "children": "",
+     "container": "",
+     "descendants": "",
+     "extensions": "",
+     "history": "/rest/api/content/997916673/history",
+     "metadata": "",
+     "operations": "",
+     "space": "/rest/api/space/BO",
+     "version": ""
+    },
+    "_links": {
+     "self": "https://example.atlassian.net/wiki/rest/api/content/997916673",
+     "tinyui": "/x/AQB7Ow",
+     "webui": "/spaces/BO/pages/997916673/Retailer+Active+Projects+Delivery+Overview+and+Pre-sales+23+October+2026"
+    },
+    "childTypes": {},
+    "id": "997916673",
+    "macroRenderedOutput": {},
+    "restrictions": {},
+    "status": "current",
+    "title": "Retailer: Active Projects Delivery Overview and Pre-sales: 23 October 2026",
+    "type": "page"
+   },
+   "entityType": "content",
+   "excerpt": "Weekly Projects &amp; Pre-sales List View\nUpdated through: 2026-10-23\nProjects \u2014 List View\nProject\nKey / Board\nStatus\nOwner / Assignee\nPriority\nThis week\u2019s update\nOpen focus / next action\nRisks / dependencies\nRetailer: Aurora POS Development\nBUCPH \u2014\n\ud83d\udfe1 Active delivery / UAT hardening\nMultiple\nHighest / High items active\nHigh-volume movement through 23 Oct: 121 issu",
+   "friendlyLastModified": "Oct 23, 2026",
+   "iconCssClass": "aui-icon content-type-page",
+   "lastModified": "2026-10-23T09:23:39.000Z",
+   "resultGlobalContainer": {
+    "displayUrl": "/spaces/BO",
+    "title": "Retailer Project"
+   },
+   "score": 0.0,
+   "title": "Retailer: Active Projects Delivery Overview and Pre-sales: 23 October 2026",
+   "url": "/spaces/BO/pages/997916673/Retailer+Active+Projects+Delivery+Overview+and+Pre-sales+23+October+2026"
+  }
+ ],
+ "searchDuration": 153,
+ "size": 3,
+ "start": 2,
+ "totalSize": 1392
+}

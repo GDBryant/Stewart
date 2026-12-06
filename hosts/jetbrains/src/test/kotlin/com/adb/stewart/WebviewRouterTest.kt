@@ -694,6 +694,42 @@ class WebviewRouterTest {
     }
 
     @Test
+    fun `atlassian integrations routes reply with shaped result types`() {
+        val rig = Rig { m, _ ->
+            if (m == "integrations.atlassian.status") Json.parseToJsonElement("""{"sites":[{"ref":"acme.atlassian.net","state":"connected"}]}""")
+            else if (m == "integrations.atlassian.connect") Json.parseToJsonElement("""{"ok":true,"sites":[]}""")
+            else JsonObject(emptyMap())
+        }
+        rig.router.route("""{"type":"integrations.atlassian.status"}""")
+        rig.router.route("""{"type":"integrations.atlassian.connect","site":"acme.atlassian.net","email":"u@example.com","tokenFrom":"env"}""")
+        rig.router.route("""{"type":"integrations.atlassian.disconnect","siteRef":"acme.atlassian.net"}""")
+        rig.router.route("""{"type":"integrations.atlassian.readEnv"}""")
+        assertEquals("integrations.atlassian.status.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
+        assertEquals("integrations.atlassian.connect.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
+        assertEquals("integrations.atlassian.disconnect.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
+        assertEquals("integrations.atlassian.readEnv.result", rig.sent.poll(2, TimeUnit.SECONDS)!!.type())
+        assertEquals(listOf("integrations.atlassian.status", "integrations.atlassian.connect", "integrations.atlassian.disconnect", "integrations.atlassian.readEnv"), rig.calls.map { it.first })
+        val p = rig.calls[1].second!!
+        assertEquals("p1", p["projectId"]!!.jsonPrimitive.content)
+        assertEquals("acme.atlassian.net", p["site"]!!.jsonPrimitive.content)
+        assertEquals("env", p["tokenFrom"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `atlassian connect and disconnect failures yield typed error results`() {
+        val rig = Rig { _, _ -> throw IllegalStateException("token rejected") }
+        rig.router.route("""{"type":"integrations.atlassian.connect","site":"acme.atlassian.net","email":"u@example.com"}""")
+        val c = rig.sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("integrations.atlassian.connect.result", c.type())
+        assertEquals("false", c["ok"]!!.jsonPrimitive.content)
+        assertEquals("token rejected", c["error"]!!.jsonPrimitive.content)
+        rig.router.route("""{"type":"integrations.atlassian.disconnect","siteRef":"acme.atlassian.net"}""")
+        val d = rig.sent.poll(2, TimeUnit.SECONDS)!!
+        assertEquals("integrations.atlassian.disconnect.result", d.type())
+        assertEquals("false", d["ok"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun `skills open null config response errors`() {
         val rig = Rig { _, _ -> null }
         rig.router.route("""{"type":"skills.open","id":"x"}""")

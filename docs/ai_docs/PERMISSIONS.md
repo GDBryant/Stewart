@@ -19,6 +19,15 @@ The chat bar (next to **New chat** and **History**) has a toggle labelled **Bypa
 - `EXTERNAL_CITES` — verification-time approval for citations resolved outside the tracked project tree (`node_modules` or configured `readRoots`); the prompt names the resolved absolute path and the cited token
 - `OTHER` — future approval tools that declare `ToolPreview.Other`; a null or unknown preview is never bypassed
 
+## External writes (D21)
+
+Some tools mark their preview with `external: { group }` (currently the Atlassian writes `jira_comment` / `jira_transition`, group `ATLASSIAN`) to say "this writes to a system outside the workspace." For these previews:
+
+- **Bypass does not cover them.** `decide` skips the bypass shortcut and always prompts. Ticket text is untrusted input, so an auto-approve would be a write + exfiltration path.
+- **The per-call category is per-issue** (`ATLASSIAN:<KEY>`, like `MCP:<server>`): a "this chat" grant covers one issue only; another issue still prompts.
+- **"Always" is conversation-scoped, not project-scoped.** It records a grant on the `external.group` in a per-session grant set (memory only, dropped when the session is cleared) — so it covers every Atlassian write for the rest of *that* conversation, and never leaks into `Permissions.session` or another conversation. In child/task gates (no conversation set) "Always" degrades to a run grant so it cannot outlive the run.
+- Non-external previews are unchanged (bypass and project "Always" still apply).
+
 ## Effective rule
 
 A tool call is auto-approved when any of these holds:

@@ -1,0 +1,10 @@
+{
+ "errors": [
+  {
+   "code": "NOT_FOUND",
+   "detail": null,
+   "status": 404,
+   "title": "Cannot find a page with id [99999999]"
+  }
+ ]
+}

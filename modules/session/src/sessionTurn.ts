@@ -15,6 +15,7 @@ import { askUserTool, loadSkillTool, setCheckTool, type Declared } from "./sessi
 import { ChildRunner } from "./child.js";
 import { PlanRunner } from "./plan.js";
 import { compactTranscript, type CompactState } from "./compact.js";
+import { Grants } from "@stewart/permissions";
 import { closeOpenCalls, runGrants, type Contract, type RunState } from "./turnState.js";
 import { stepSaver } from "./stepSave.js";
 import { runTask } from "./taskRun.js";
@@ -33,6 +34,8 @@ export interface TurnEnv extends SessionDeps {
 export interface TurnWork {
   runId: string;
   sessionId: string;
+  /** D21 conversation grants for this session (external-write "Always"); the gate records into it. */
+  convGrants?: Grants;
   /** The active lead resolved once for this turn. */
   lead: RoleDef;
   transcript: ChatMessage[];
@@ -87,7 +90,7 @@ export async function task(env: TurnEnv, w: TurnWork, o: { goal: string; contrac
   const chain = eligibleChain(lead, config.roles, config.agents, config.channels);
   if (chain[0]) w.rs.steerable = !(deps.engineFor ?? defaultEngineFor)(deps.channelFor(chain[0].channel).cfg.type).caps.ownContext;
   const children = new ChildRunner({ ...deps, ids: env.ids, stateDir: w.stateDir, sessionId: w.sessionId, runId: w.runId, agent: chain[0], ledger: deps.ledger, parent: w.rs });
-  const hostTools = new ToolRegistry([loadSkillTool(config.skills), askUserTool(env.interaction, w.runId, lead.id), ...(children.hasDelegateTargets() ? [children.delegateTool()] : []), children.healthReportTool(), new HealthBatches(env.host, w.paths), setCheckTool(w.declared), ...(o.planTool ? w.plan.tools() : [])]);
+  const hostTools = new ToolRegistry([loadSkillTool(config.skills), askUserTool(env.interaction, w.runId, lead.id), ...(children.hasDelegateTargets() ? [children.delegateTool()] : []), children.healthReportTool(), new HealthBatches(env.host, w.paths), setCheckTool(w.declared), ...(env.atlassian ? env.atlassian({ sessionId: w.sessionId, runId: w.runId, roleId: lead.id }) : []), ...(o.planTool ? w.plan.tools() : [])]);
   const tools = new ToolRegistry([...projectTools(env.host, w.paths).for(lead).tools, ...hostTools.tools]);
   const res = await runTask(
     {
@@ -99,7 +102,7 @@ export async function task(env: TurnEnv, w: TurnWork, o: { goal: string; contrac
       system: async () => (await systemPrompt(env.host, lead, config)) + ((await w.plan.systemNote()) ?? ""),
       tools,
       hostTools,
-      approve: policyApprove(lead, env.permissions.gate(w.runId, w.rs.controller.signal, runGrants(w.rs))),
+      approve: policyApprove(lead, env.permissions.gate(w.runId, w.rs.controller.signal, runGrants(w.rs), w.convGrants)),
       engineState: w.state,
       contract: o.contract,
       needs: o.needs ?? {},

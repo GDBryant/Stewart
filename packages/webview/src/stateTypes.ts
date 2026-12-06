@@ -1,5 +1,5 @@
 import type { SlashCommandInfo } from "@stewart/protocol";
-import type { ConfigReply, Outbound, SessionSummary, SetupProbeSnapshot } from "./bridge.js";
+import type { AtlassianSiteStatus, ConfigReply, Outbound, SessionSummary, SetupProbeSnapshot } from "./bridge.js";
 
 /** One collapsed step in an assistant turn: a tool call, a check, or an escalation. */
 export interface ActivityEntry {
@@ -152,6 +152,12 @@ export interface State {
   composerInsert?: { text: string; seq: number };
   /** Last {type:"error"} message; shown in Settings since it may carry no chat context. */
   lastError?: string;
+  atlassianSites: AtlassianSiteStatus[];
+  /** connect/disconnect in flight (the section's own connect flow also tracks busy locally). */
+  atlassianBusy?: boolean;
+  atlassianError?: string;
+  /** Last "Import from .env" result; the token itself never reaches the webview (hasToken only). */
+  atlassianEnv?: { found: boolean; site?: string; email?: string; hasToken: boolean; missing?: string[]; error?: string };
   recommendBusy?: boolean;
   /** Server-owned setup quick-probe queue snapshot (queued/running/green/orange/red/skipped). */
   smoke?: SetupProbeSnapshot;

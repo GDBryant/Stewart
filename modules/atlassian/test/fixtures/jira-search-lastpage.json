@@ -1,0 +1,74 @@
+{
+ "isLast": true,
+ "issues": [
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "fields": {
+    "status": {
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/",
+     "id": "11293",
+     "name": "In Development",
+     "self": "https://example.atlassian.net/rest/api/3/status/11293",
+     "statusCategory": {
+      "colorName": "yellow",
+      "id": 4,
+      "key": "indeterminate",
+      "name": "In Progress",
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+     }
+    },
+    "summary": "Add data set functionality to check and alert if data not fetched successfully from OrderSystem API."
+   },
+   "id": "62042",
+   "key": "BBO-95",
+   "self": "https://example.atlassian.net/rest/api/3/issue/62042"
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "fields": {
+    "status": {
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/",
+     "id": "11294",
+     "name": "Done",
+     "self": "https://example.atlassian.net/rest/api/3/status/11294",
+     "statusCategory": {
+      "colorName": "green",
+      "id": 3,
+      "key": "done",
+      "name": "Done",
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/3"
+     }
+    },
+    "summary": "Investigate pricing not updated"
+   },
+   "id": "62002",
+   "key": "BBO-94",
+   "self": "https://example.atlassian.net/rest/api/3/issue/62002"
+  },
+  {
+   "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+   "fields": {
+    "status": {
+     "description": "",
+     "iconUrl": "https://example.atlassian.net/",
+     "id": "11294",
+     "name": "Done",
+     "self": "https://example.atlassian.net/rest/api/3/status/11294",
+     "statusCategory": {
+      "colorName": "green",
+      "id": 3,
+      "key": "done",
+      "name": "Done",
+      "self": "https://example.atlassian.net/rest/api/3/statuscategory/3"
+     }
+    },
+    "summary": "Resetting Support user login and password for Banner change."
+   },
+   "id": "61996",
+   "key": "BBO-93",
+   "self": "https://example.atlassian.net/rest/api/3/issue/61996"
+  }
+ ]
+}

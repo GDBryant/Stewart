@@ -1,0 +1,6 @@
+{
+ "errorMessages": [
+  "Error in the JQL Query: Expecting a function argument but got '('. You must surround '(' in quotation marks to use it as an argument. (line 1, character 20)"
+ ],
+ "errors": {}
+}

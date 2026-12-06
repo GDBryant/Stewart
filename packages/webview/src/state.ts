@@ -36,6 +36,7 @@ export class Store {
     pendingImages: [],
     draft: "",
     outbox: [],
+    atlassianSites: [],
   };
   private listeners = new Set<Listener>();
   private itemSeq = 0;
@@ -155,6 +156,21 @@ export class Store {
   }
   toggleBypass(): void {
     this.bridge.post({ type: "permissions.bypass", on: !this.state.bypass });
+  }
+  loadAtlassianStatus(): void {
+    this.patch({ atlassianError: undefined });
+    this.bridge.post({ type: "integrations.atlassian.status" });
+  }
+  connectAtlassian(p: { site: string; email: string; token?: string; tokenFrom?: "env" }): void {
+    this.patch({ atlassianBusy: true, atlassianError: undefined });
+    this.bridge.post({ type: "integrations.atlassian.connect", ...p });
+  }
+  disconnectAtlassian(siteRef: string): void {
+    this.patch({ atlassianBusy: true, atlassianError: undefined });
+    this.bridge.post({ type: "integrations.atlassian.disconnect", siteRef });
+  }
+  readAtlassianEnv(): void {
+    this.bridge.post({ type: "integrations.atlassian.readEnv" });
   }
   requestConfig(): void {
     this.bridge.post({ type: "config.get" });

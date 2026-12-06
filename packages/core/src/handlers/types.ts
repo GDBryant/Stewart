@@ -9,6 +9,7 @@ import type { SessionService } from "@stewart/session";
 import type { ModelCaps, ProbeLoop } from "@stewart/models";
 import type { WorkspaceInfo, SetupProbeRunner } from "@stewart/setup";
 import type { DebugLevel, DebugSink } from "@stewart/diagnostics";
+import type { AtlassianCredentials } from "@stewart/atlassian";
 
 export interface CoreDeps {
   fetcher?: Fetcher;
@@ -60,6 +61,8 @@ export interface CoreCtx {
   /** Project ids with a models.refresh run in progress (one at a time per project). */
   readonly refreshInFlight: Set<string>;
   readonly secretValues: Map<string, string>;
+  /** One AtlassianCredentials per Core (D14): site list from the user layer, tokens in the IDE secret store. */
+  readonly atlassian: AtlassianCredentials;
   readonly defaults: Record<string, string | undefined>;
   ctx(projectId: string): ProjectCtx;
   reload(projectId: string, fromWatcher?: boolean): Promise<{ config: EffectiveConfig; suppressed: boolean }>;

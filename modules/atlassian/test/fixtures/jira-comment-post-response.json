@@ -1,0 +1,56 @@
+{
+ "author": {
+  "accountId": "712020:00000000-0000-0000-0000-000000000000",
+  "accountType": "atlassian",
+  "active": true,
+  "displayName": "Example User",
+  "emailAddress": "user@example.com",
+  "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+  "timeZone": "Africa/Johannesburg"
+ },
+ "body": {
+  "content": [
+   {
+    "content": [
+     {
+      "text": "API integration test comment (Stewart M0 spike) \u2014 will be deleted immediately.",
+      "type": "text"
+     }
+    ],
+    "type": "paragraph"
+   },
+   {
+    "content": [
+     {
+      "text": "second line after blank",
+      "type": "text"
+     },
+     {
+      "type": "hardBreak"
+     },
+     {
+      "text": "after hardBreak",
+      "type": "text"
+     }
+    ],
+    "type": "paragraph"
+   }
+  ],
+  "type": "doc",
+  "version": 1
+ },
+ "created": "2026-12-05T18:40:04.140+0200",
+ "id": "63124",
+ "jsdPublic": true,
+ "self": "https://example.atlassian.net/rest/api/3/issue/62112/comment/63124",
+ "updateAuthor": {
+  "accountId": "712020:00000000-0000-0000-0000-000000000000",
+  "accountType": "atlassian",
+  "active": true,
+  "displayName": "Example User",
+  "emailAddress": "user@example.com",
+  "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+  "timeZone": "Africa/Johannesburg"
+ },
+ "updated": "2026-12-05T18:40:04.140+0200"
+}

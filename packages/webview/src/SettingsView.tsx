@@ -16,6 +16,7 @@ import { SkillsSection } from "./skillsSection.js";
 import { SecuritySection } from "./securitySection.js";
 import { SettingsEditor } from "./settingsEditor.js";
 import { QuestionCard } from "./MessageItem.js";
+import { IntegrationsSection } from "./integrationsSection.js";
 
 export { looksLikeKey };
 
@@ -180,10 +181,5 @@ const TAB_VIEWS: Record<SettingsTab, (d: TabData) => ComponentChildren> = {
       <SecuritySection store={store} settings={settings} channels={channels} />
     </>
   ),
-  integrations: () => (
-    <section>
-      <h3>Integrations</h3>
-      <p class="hint">Task tracker (Jira) and IDE Git workflow connectors will be configured here in a future milestone.</p>
-    </section>
-  ),
+  integrations: ({ store }) => <IntegrationsSection store={store} />,
 };

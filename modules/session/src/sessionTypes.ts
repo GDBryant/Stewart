@@ -5,6 +5,13 @@ import type { Interaction } from "@stewart/interaction";
 import type { Permissions } from "@stewart/permissions";
 import type { EffectiveConfig } from "@stewart/roles-skills";
 import type { Engine } from "@stewart/engines";
+import type { Tool } from "@stewart/tools";
+
+export interface AtlassianCtx {
+  sessionId: string;
+  runId: string;
+  roleId: string;
+}
 
 export interface SessionDeps {
   host: HostPort;
@@ -16,6 +23,8 @@ export interface SessionDeps {
   channelFor: (id: string) => ManagedChannel;
   config: () => EffectiveConfig;
   engineFor?: (channelType: string) => Engine;
+  /** Lead-only Atlassian tools (M3); absent → no Atlassian tools (child runs are read-only and never get them). */
+  atlassian?: (ctx: AtlassianCtx) => Tool[];
 }
 
 export interface SendRequest {

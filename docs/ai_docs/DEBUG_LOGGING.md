@@ -23,8 +23,11 @@ Format: one line per record in `<dir>/yyyy-MM-dd.log` (UTC day, appended, mode `
 
 Host-log tags (not debug-log records): `reasoning_overrun: <n> reasoning chars with no answer…` — a request was cut for reasoning past 20k chars and retried with thinking off (see ARCHITECTURE_NOW §3j). `retry: <error>; attempt n of 3 in s` — a request failed transiently (5xx, 429, first-token timeout, network) before any output and is being repeated. `exploration_nudge: <message>` — the loop added a `[Stewart]` exploration nudge (terminal sweep of one directory, or 40 turns without a write).
 
-Redaction (before the sink): `Authorization` header values, standalone `Bearer <token>` and every stored channel
-secret value become `[REDACTED]`. Prompt and response text is otherwise verbatim, so treat the files as sensitive.
+Redaction (before the sink): `Authorization` header values, standalone `Bearer <token>` and every stored secret value
+become `[REDACTED]` — that includes the Atlassian API token in both its raw and `base64(email:token)` Basic-auth
+forms (`atlassian:<ref>:token` / `atlassian:<ref>:basic`, registered by `AtlassianCredentials` into the same `secretValues`
+set the `DebugLogger` redacts against; D7), so connecting a site in Settings → Integrations means neither form can
+appear in a debug log. Prompt and response text is otherwise verbatim, so treat the files as sensitive.
 
 Retention: `retainDays` 0 keeps everything; N keeps today (UTC) plus the previous N days. Pruning runs when the
 sink is created and when a new day's file is first written. Only files named `yyyy-MM-dd(.N)?.log` whose first

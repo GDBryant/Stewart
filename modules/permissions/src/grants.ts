@@ -19,11 +19,20 @@ export function isScratchPath(p: string): boolean {
  * Per-run (chat scope) and per-session (always scope) grants. Program grants
  * cover a command only when every program it launches is granted.
  */
+/** Audit target string for a grant record. */
+function auditTarget(category: string, preview: ToolPreview | null): string {
+  if (preview?.kind === "file") return preview.path;
+  if (preview?.kind === "command") return preview.command;
+  return category;
+}
+
 export class Grants {
   private chatCats = new Set<string>();
   private chatProgs = new Set<string>();
   private alwaysCats = new Set<string>();
   private alwaysProgs = new Set<string>();
+  /** D21: always grants on an external group (e.g. "ATLASSIAN") — cover any external preview of that group, never sibling categories. */
+  private alwaysGroups = new Set<string>();
   readonly audit: AuditEntry[] = [];
 
   isGranted(category: string, preview: ToolPreview | null): boolean {
@@ -36,22 +45,27 @@ export class Grants {
       const progs = splitShellPrograms(preview.command);
       if (progs != null && progs.every((p) => this.chatProgs.has(p) || this.alwaysProgs.has(p))) return true;
     }
-    return false;
+    const group = preview?.kind === "other" ? preview.external?.group : undefined;
+    return group !== undefined && this.alwaysGroups.has(group);
   }
 
   record(scope: GrantScope, category: string, preview: ToolPreview | null): void {
-    const cats = scope === "chat" ? this.chatCats : this.alwaysCats;
-    const progs = scope === "chat" ? this.chatProgs : this.alwaysProgs;
-    const target = preview?.kind === "file" ? preview.path : preview?.kind === "command" ? preview.command : category;
-    this.audit.push({ decision: scope, category, target });
+    this.audit.push({ decision: scope, category, target: auditTarget(category, preview) });
     if (preview?.kind === "command") {
       const ps = splitShellPrograms(preview.command);
       if (ps != null) {
+        const progs = scope === "chat" ? this.chatProgs : this.alwaysProgs;
         for (const p of ps) progs.add(p);
         return;
       }
     }
-    cats.add(category);
+    // D21: "always" on an external write grants the group (any preview of that group), not the per-issue category.
+    const group = preview?.kind === "other" ? preview.external?.group : undefined;
+    if (scope === "always" && group !== undefined) {
+      this.alwaysGroups.add(group);
+      return;
+    }
+    (scope === "chat" ? this.chatCats : this.alwaysCats).add(category);
   }
 
   revoke(scope?: GrantScope, category?: string): void {

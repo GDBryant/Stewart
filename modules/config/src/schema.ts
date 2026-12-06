@@ -107,6 +107,14 @@ export const roleSchema = z.preprocess(
 );
 export type RoleDef = z.infer<typeof roleSchema>;
 
+export const atlassianSiteSchema = z.object({
+  site: z.string().min(1),
+  email: z.string().min(1),
+});
+export const integrationsSchema = z.object({
+  atlassian: z.object({ sites: z.array(atlassianSiteSchema).default([]) }).optional(),
+});
+
 export const settingsSchema = z.object({
   costLimit: z
     .object({
@@ -143,6 +151,7 @@ export const settingsSchema = z.object({
   setupTypicalWork: z.enum(["scripts", "features", "refactors", "mixed"]).optional(),
   log: z.object({ level: z.enum(["off", "calls", "full"]).default("off"), retainDays: z.number().int().min(0).default(7) }).default({}),
   security: securitySchema.default({}),
+  integrations: integrationsSchema.optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

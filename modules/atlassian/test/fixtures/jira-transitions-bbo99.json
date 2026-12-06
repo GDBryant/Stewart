@@ -1,0 +1,149 @@
+{
+ "expand": "transitions",
+ "transitions": [
+  {
+   "hasScreen": false,
+   "id": "4",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "Deployment Ready",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11707",
+    "name": "QA Deployment Ready",
+    "self": "https://example.atlassian.net/rest/api/3/status/11707",
+    "statusCategory": {
+     "colorName": "yellow",
+     "id": 4,
+     "key": "indeterminate",
+     "name": "In Progress",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+    }
+   }
+  },
+  {
+   "hasScreen": false,
+   "id": "3",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "Testing",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11706",
+    "name": "QA / UAT Testing",
+    "self": "https://example.atlassian.net/rest/api/3/status/11706",
+    "statusCategory": {
+     "colorName": "yellow",
+     "id": 4,
+     "key": "indeterminate",
+     "name": "In Progress",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+    }
+   }
+  },
+  {
+   "hasScreen": false,
+   "id": "2",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "Ready for Testing",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11705",
+    "name": "Ready for Testing",
+    "self": "https://example.atlassian.net/rest/api/3/status/11705",
+    "statusCategory": {
+     "colorName": "yellow",
+     "id": 4,
+     "key": "indeterminate",
+     "name": "In Progress",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+    }
+   }
+  },
+  {
+   "hasScreen": false,
+   "id": "11",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "To Do",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11292",
+    "name": "Backlog",
+    "self": "https://example.atlassian.net/rest/api/3/status/11292",
+    "statusCategory": {
+     "colorName": "blue-gray",
+     "id": 2,
+     "key": "new",
+     "name": "To Do",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/2"
+    }
+   }
+  },
+  {
+   "hasScreen": false,
+   "id": "21",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "In Progress",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11293",
+    "name": "In Development",
+    "self": "https://example.atlassian.net/rest/api/3/status/11293",
+    "statusCategory": {
+     "colorName": "yellow",
+     "id": 4,
+     "key": "indeterminate",
+     "name": "In Progress",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+    }
+   }
+  },
+  {
+   "hasScreen": false,
+   "id": "31",
+   "isAvailable": true,
+   "isConditional": false,
+   "isGlobal": true,
+   "isInitial": false,
+   "isLooped": false,
+   "name": "Done",
+   "to": {
+    "description": "",
+    "iconUrl": "https://example.atlassian.net/",
+    "id": "11294",
+    "name": "Done",
+    "self": "https://example.atlassian.net/rest/api/3/status/11294",
+    "statusCategory": {
+     "colorName": "green",
+     "id": 3,
+     "key": "done",
+     "name": "Done",
+     "self": "https://example.atlassian.net/rest/api/3/statuscategory/3"
+    }
+   }
+  }
+ ]
+}

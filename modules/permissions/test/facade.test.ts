@@ -147,3 +147,66 @@ describe("Permissions bypass mode", () => {
     expect(p.decide(req(bad), new Grants())).toBe("allow");
   });
 });
+
+const atlassianWrite = (key: string): ToolPreview => ({ kind: "other", category: `ATLASSIAN:${key}`, external: { group: "ATLASSIAN" } });
+
+describe("external previews (D21)", () => {
+  it("bypass is ignored: the gate still prompts", async () => {
+    const f = fake({ kind: "answered", value: "once" });
+    const p = new Permissions(f.interaction);
+    p.setBypass(true);
+    expect(p.decide(req(atlassianWrite("PROJ-1")), new Grants())).toBe("ask");
+    await p.gate("r1", new AbortController().signal, new Grants())(call("jira_comment"), atlassianWrite("PROJ-1"));
+    expect(f.asks).toHaveLength(1);
+  });
+
+  it("a chat grant covers the same issue (run grant, per-issue category) but not another issue", async () => {
+    const f = fake({ kind: "answered", value: "chat" });
+    const p = new Permissions(f.interaction);
+    const runGrants = new Grants();
+    const gate = p.gate("r1", new AbortController().signal, runGrants);
+    expect(await gate(call("jira_comment"), atlassianWrite("PROJ-1"))).toEqual({ kind: "approved" });
+    expect(p.decide(req(atlassianWrite("PROJ-1")), runGrants)).toBe("allow");
+    expect(p.decide(req(atlassianWrite("PROJ-2")), runGrants)).toBe("ask");
+  });
+
+  it("always records only in the conversation grants, never in Permissions.session", async () => {
+    const f = fake({ kind: "answered", value: "always" });
+    const p = new Permissions(f.interaction);
+    const conv = new Grants();
+    const runGrants = new Grants();
+    const gate = p.gate("r1", new AbortController().signal, runGrants, conv);
+    expect(await gate(call("jira_comment"), atlassianWrite("PROJ-1"))).toEqual({ kind: "approved" });
+    // the conversation grant covers every Atlassian write in this conversation
+    expect(p.decide(req(atlassianWrite("PROJ-2")), runGrants, conv)).toBe("allow");
+    // ...but a different conversation's grant set does not
+    expect(p.decide(req(atlassianWrite("PROJ-2")), runGrants, new Grants())).toBe("ask");
+    // ...and bypass being toggled does not change prompting in a fresh conversation
+    p.setBypass(true);
+    expect(p.decide(req(atlassianWrite("PROJ-2")), new Grants(), new Grants())).toBe("ask");
+    p.setBypass(false);
+    // and nothing leaked into the project-wide session grants
+    expect(p.decide(req({ kind: "other", category: "ATLASSIAN:PROJ-1" }), new Grants(), new Grants())).toBe("ask");
+  });
+
+  it("without a conversation grant set, always degrades to a run grant (cannot outlive the run)", async () => {
+    const f = fake({ kind: "answered", value: "always" });
+    const p = new Permissions(f.interaction);
+    const runGrants = new Grants();
+    const gate = p.gate("r1", new AbortController().signal, runGrants);
+    expect(await gate(call("jira_transition"), atlassianWrite("PROJ-1"))).toEqual({ kind: "approved" });
+    expect(p.decide(req(atlassianWrite("PROJ-1")), runGrants)).toBe("allow");
+    expect(p.decide(req(atlassianWrite("PROJ-2")), new Grants())).toBe("ask");
+    expect(p.decide(req(atlassianWrite("PROJ-1")), new Grants())).toBe("ask");
+  });
+
+  it("non-external previews are unchanged: bypass allows, always records a session grant", async () => {
+    const f = fake({ kind: "answered", value: "always" });
+    const p = new Permissions(f.interaction);
+    const runGrants = new Grants();
+    await p.ask(req(cmd("ls")), { run: runGrants }, { runId: "r1" });
+    expect(p.decide(req(cmd("ls")), new Grants())).toBe("allow");
+    p.setBypass(true);
+    expect(p.decide(req(cmd("ls")), new Grants())).toBe("allow");
+  });
+});

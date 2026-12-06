@@ -167,6 +167,32 @@ const cases = {
       expect(s.state.qualResults["c:m"]).toMatchObject({ agent: { passed: true, detail: "ok" } });
     },
   ],
+  "integrations.atlassian.status.result": [
+    { type: "integrations.atlassian.status.result", sites: [{ ref: "acme.atlassian.net", email: "u@example.com", state: "connected" }] },
+    (s) => {
+      expect(s.state.atlassianSites).toHaveLength(1);
+    },
+  ],
+  "integrations.atlassian.connect.result": [
+    { type: "integrations.atlassian.connect.result", ok: true, sites: [{ ref: "acme.atlassian.net", email: "u@example.com", state: "connected" }] },
+    (s) => {
+      expect(s.state.atlassianBusy).toBe(false);
+      expect(s.state.atlassianSites).toHaveLength(1);
+      expect(s.state.atlassianError).toBeUndefined();
+    },
+  ],
+  "integrations.atlassian.disconnect.result": [
+    { type: "integrations.atlassian.disconnect.result", ok: true, sites: [] },
+    (s) => {
+      expect(s.state.atlassianSites).toEqual([]);
+    },
+  ],
+  "integrations.atlassian.readEnv.result": [
+    { type: "integrations.atlassian.readEnv.result", found: true, site: "acme.atlassian.net", email: "u@example.com", hasToken: true },
+    (s) => {
+      expect(s.state.atlassianEnv).toMatchObject({ found: true, hasToken: true });
+    },
+  ],
   error: [
     { type: "error", message: "oops" },
     (s) => {

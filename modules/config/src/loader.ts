@@ -78,6 +78,9 @@ function mergeSettingsLayers(docs: (z.infer<typeof settingsFile> | undefined)[])
           }
         : base.escalation,
     security: securitySchema.parse({ ...base.security, ...(d1?.security ?? {}), ...(d2?.security ?? {}) }),
+    // Integrations carry user credentials' site lists (D2): taken strictly from the user layer so a
+    // trusted repo cannot inject or wipe them through its own settings.yaml.
+    integrations: d1?.integrations,
   };
 }
 

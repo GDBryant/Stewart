@@ -12,6 +12,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@stewart/atlassian": "workspace:*",
     "@stewart/catalog": "workspace:*",
     "@stewart/channels": "workspace:*",
     "@stewart/config": "workspace:*",

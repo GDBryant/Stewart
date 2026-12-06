@@ -68,7 +68,11 @@ describe("protocol", () => {
     expect(METHODS).toContain("setup.probe.retry");
     expect(METHODS).toContain("setup.session.addChannel");
     expect(METHODS).toContain("setup.session.removeChannel");
-    expect(METHODS.length).toBe(43);
+    expect(METHODS).toContain("integrations.atlassian.status");
+    expect(METHODS).toContain("integrations.atlassian.connect");
+    expect(METHODS).toContain("integrations.atlassian.disconnect");
+    expect(METHODS).toContain("integrations.atlassian.readEnv");
+    expect(METHODS.length).toBe(47);
   });
 
   it("exports the guidance marker shared by session persistence and webview rendering", () => {

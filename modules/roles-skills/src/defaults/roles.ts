@@ -27,7 +27,7 @@ items:
       checkable task a cheaper role is qualified for; otherwise do the work
       yourself.
     turnBudget: 60
-    skills: [project-health, golden-pipeline]
+    skills: [project-health, golden-pipeline, atlassian-plan]
     tools: [ReadFile, FindFiles, ListCodeFiles, Search, GetProblems, GetDiff, ReadImage, WriteFile, EditFile, ApplyPatch, RunTerminal, load_skill, ask_user, delegate, health_report, set_check, plan_write]
     distinctFrom: []
   - id: explorer

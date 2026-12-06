@@ -43,7 +43,19 @@ export type Outbound =
   | { type: "setup.approve"; token: string }
   | { type: "setup.undo" }
   | { type: "permissions.bypass"; on?: boolean }
+  | { type: "integrations.atlassian.status" }
+  | { type: "integrations.atlassian.connect"; site: string; email: string; token?: string; tokenFrom?: "env" }
+  | { type: "integrations.atlassian.disconnect"; siteRef: string }
+  | { type: "integrations.atlassian.readEnv" }
   | { type: "ready" };
+
+export interface AtlassianSiteStatus {
+  ref: string;
+  email: string;
+  displayName?: string;
+  state: "connected" | "not_authenticated";
+  lastChecked?: number;
+}
 
 export interface ChannelSummary {
   id: string; type: string; enabled: boolean; baseUrl?: string; secretRef?: string;
@@ -77,6 +89,8 @@ export interface SettingsSummary {
   log?: { level?: string; retainDays?: number };
   security?: { passwords?: boolean; privacy?: boolean };
   escalation?: { onLoopGuard?: { enabled?: boolean; agent?: string; effort?: Effort } };
+  /** Kept verbatim on save so SettingsEditor round-trips it without wiping it (user-layer only, D2). */
+  integrations?: Record<string, unknown>;
 }
 export interface ConfigSummary {
   channels: ChannelSummary[];
@@ -177,6 +191,10 @@ export type Inbound =
   | { type: "setup.approve.result"; ok: boolean; error?: string }
   | { type: "setup.undo.result"; ok: boolean; error?: string }
   | { type: "setup.qualify.result"; channel: string; model: string; agent?: { passed: boolean; detail?: string }; function?: { passed: boolean; detail?: string }; error?: string }
+  | { type: "integrations.atlassian.status.result"; sites: AtlassianSiteStatus[] }
+  | { type: "integrations.atlassian.connect.result"; ok: boolean; site?: AtlassianSiteStatus; sites?: AtlassianSiteStatus[]; error?: string }
+  | { type: "integrations.atlassian.disconnect.result"; ok: boolean; sites?: AtlassianSiteStatus[]; error?: string }
+  | { type: "integrations.atlassian.readEnv.result"; found: boolean; site?: string; email?: string; hasToken: boolean; missing?: string[]; error?: string }
   | { type: "error"; message: string };
 
 export interface Bridge {

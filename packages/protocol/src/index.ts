@@ -145,6 +145,15 @@ export interface SlashCommandInfo {
   description: string;
 }
 
+/** One Atlassian site as shown in Settings → Integrations (never carries a token). */
+export interface AtlassianSiteStatus {
+  ref: string;
+  email: string;
+  displayName?: string;
+  state: "connected" | "not_authenticated";
+  lastChecked?: number;
+}
+
 // ---- RPC methods ------------------------------------------------------------
 
 /** Host -> core requests (params). Every method carries projectId. */
@@ -192,6 +201,12 @@ export interface CoreRequests {
   "roles.reset": { params: { projectId: string; id?: string }; result: unknown };
   "roles.addDefaults": { params: { projectId: string }; result: unknown };
   "roles.assignAgent": { params: { projectId: string; roleId?: string; agentId?: string }; result: unknown };
+  "integrations.atlassian.status": { params: { projectId: string }; result: { sites: AtlassianSiteStatus[] } };
+  /** `token` or `tokenFrom: "env"` — exactly one; the token itself is never echoed back (D15). */
+  "integrations.atlassian.connect": { params: { projectId: string; site: string; email: string; token?: string; tokenFrom?: "env" }; result: { ok: boolean; site?: AtlassianSiteStatus; sites?: AtlassianSiteStatus[]; error?: string } };
+  "integrations.atlassian.disconnect": { params: { projectId: string; siteRef: string }; result: { ok: boolean; sites?: AtlassianSiteStatus[]; error?: string } };
+  /** Reads the workspace `.env` once per explicit user click; never returns the token, never persists anything (D15). */
+  "integrations.atlassian.readEnv": { params: { projectId: string }; result: { found: boolean; site?: string; email?: string; hasToken: boolean; missing?: string[]; error?: string } };
 }
 
 /** Core -> host notifications. */
@@ -244,6 +259,10 @@ const METHOD_REGISTRY: { [K in keyof CoreRequests]: true } = {
   "roles.reset": true,
   "roles.addDefaults": true,
   "roles.assignAgent": true,
+  "integrations.atlassian.status": true,
+  "integrations.atlassian.connect": true,
+  "integrations.atlassian.disconnect": true,
+  "integrations.atlassian.readEnv": true,
 };
 
 export const METHODS = Object.keys(METHOD_REGISTRY) as (keyof CoreRequests)[];

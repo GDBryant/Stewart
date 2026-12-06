@@ -16,6 +16,7 @@ import type { ModelCaps, ProbeLoop } from "@stewart/models";
 import type { ChannelDeps } from "@stewart/channels";
 import type { WorkspaceInfo, SetupProbeRunner } from "@stewart/setup";
 import { DebugLogger, NOOP_DEBUG_SINK, eventEntry, type DebugLevel, type DebugSink } from "@stewart/diagnostics";
+import { AtlassianCredentials, atlassianTools } from "@stewart/atlassian";
 import * as chat from "./handlers/chat.js";
 import * as cfg from "./handlers/config.js";
 import * as channelProbe from "./handlers/channelProbe.js";
@@ -24,6 +25,7 @@ import * as setupProbe from "./handlers/setupProbe.js";
 import * as qualify from "./handlers/qualify.js";
 import * as models from "./handlers/models.js";
 import * as slash from "./handlers/slash.js";
+import * as integrations from "./handlers/integrations.js";
 import { createProbeLoop } from "./probeLoop.js";
 import { applyProbes, primePriceCache } from "./handlers/util.js";
 import type { CoreCtx, CoreDeps, ProjectCtx } from "./handlers/types.js";
@@ -54,6 +56,10 @@ export class Core implements CoreCtx {
   private debugKey = "";
   /** Channel secrets by ref, for redaction only. */
   secretValues = new Map<string, string>();
+  /** One AtlassianCredentials per Core (D14): sites from the user layer, tokens via the host secret store. */
+  readonly atlassian: AtlassianCredentials;
+  /** Project id whose settings.yaml `saveSites` persists to (last attached project). */
+  private atlassianProject?: string;
 
   constructor(readonly deps: CoreDeps) {
     this.clock = deps.clock ?? systemClock;
@@ -66,6 +72,12 @@ export class Core implements CoreCtx {
       if (this.debug.level !== "full") return;
       const entry = eventEntry(ev);
       if (entry) this.debug.record(entry);
+    });
+    this.atlassian = new AtlassianCredentials({
+      fetch: this.chDeps.fetcher,
+      secretValues: this.secretValues,
+      clock: this.clock,
+      saveSites: (sites) => integrations.saveAtlassianSites(this, this.atlassianProject ?? "workspace", sites),
     });
     this.channels.register("ollama", (d) => new OllamaAdapter(d as ChannelDeps));
     this.channels.register("openai-compatible", (d) => new OpenAICompatAdapter(d as ChannelDeps));
@@ -120,8 +132,11 @@ export class Core implements CoreCtx {
       channelFor: (id) => this.channelService.require(id),
       config: () => this.ctx(projectId).config,
       engineFor: this.deps.engineFor,
+      atlassian: (ctx) => atlassianTools({ credentials: this.atlassian, interaction, sessionId: ctx.sessionId, runId: ctx.runId, roleId: ctx.roleId }),
     });
     this.projects.set(projectId, { host, config, trusted, interaction, permissions, sessions, projectStore, projectGuard, userLayer, projectLayer });
+    this.atlassianProject = projectId;
+    await this.atlassian.syncFromConfig(config.settings.integrations?.atlassian?.sites ?? [], host.secrets);
     const staleProbe = this.probeRunners.get(projectId);
     if (staleProbe) {
       staleProbe.cancel();
@@ -169,6 +184,7 @@ export class Core implements CoreCtx {
     ctx.config = nextConfig;
     this.applyDebug(nextConfig);
     await this.rebuildChannels(ctx.config, ctx.host);
+    await this.atlassian.syncFromConfig(nextConfig.settings.integrations?.atlassian?.sites ?? [], ctx.host.secrets);
     this.primeWindows();
     return { config: ctx.config, suppressed: false };
   }
@@ -218,6 +234,10 @@ export class Core implements CoreCtx {
     "roles.assignAgent": (p) => cfg.handleRolesAssignAgent(this, p),
     "secret.set": (p) => cfg.handleSecretSet(this, p),
     "secret.delete": (p) => cfg.handleSecretDelete(this, p),
+    "integrations.atlassian.status": (p) => integrations.handleAtlassianStatus(this, p),
+    "integrations.atlassian.connect": (p) => integrations.handleAtlassianConnect(this, p),
+    "integrations.atlassian.disconnect": (p) => integrations.handleAtlassianDisconnect(this, p),
+    "integrations.atlassian.readEnv": (p) => integrations.handleAtlassianReadEnv(this, p),
   };
 
   /** Single entry point for host→core JSON-RPC. */

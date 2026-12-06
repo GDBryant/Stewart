@@ -1,0 +1,141 @@
+{
+ "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+ "fields": {
+  "comment": {
+   "comments": [
+    {
+     "author": {
+      "accountId": "712020:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Three",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "body": {
+      "content": [
+       {
+        "attrs": {
+         "localId": "07de16d2bf4e"
+        },
+        "content": [
+         {
+          "text": "ISOW-2197,evolve-document-management-service,release-26.22.10.1, No",
+          "type": "text"
+         }
+        ],
+        "type": "paragraph"
+       }
+      ],
+      "type": "doc",
+      "version": 1
+     },
+     "created": "2026-12-04T16:32:38.532+0200",
+     "id": "63121",
+     "jsdPublic": true,
+     "self": "https://example.atlassian.net/rest/api/3/issue/62184/comment/63121",
+     "updateAuthor": {
+      "accountId": "712020:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Three",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "updated": "2026-12-04T16:32:38.532+0200"
+    },
+    {
+     "author": {
+      "accountId": "70121:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Four",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=70121%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "body": {
+      "content": [
+       {
+        "attrs": {
+         "localId": "3d661e4b782a"
+        },
+        "content": [
+         {
+          "text": "QA DROP START",
+          "type": "text"
+         }
+        ],
+        "type": "paragraph"
+       }
+      ],
+      "type": "doc",
+      "version": 1
+     },
+     "created": "2026-12-04T16:43:44.225+0200",
+     "id": "63122",
+     "jsdPublic": true,
+     "self": "https://example.atlassian.net/rest/api/3/issue/62184/comment/63122",
+     "updateAuthor": {
+      "accountId": "70121:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Four",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=70121%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "updated": "2026-12-04T16:43:44.225+0200"
+    },
+    {
+     "author": {
+      "accountId": "70121:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Four",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=70121%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "body": {
+      "content": [
+       {
+        "attrs": {
+         "localId": "021836d43e5d"
+        },
+        "content": [
+         {
+          "text": "QA DROP COMPLETE",
+          "type": "text"
+         }
+        ],
+        "type": "paragraph"
+       }
+      ],
+      "type": "doc",
+      "version": 1
+     },
+     "created": "2026-12-04T16:56:35.922+0200",
+     "id": "63123",
+     "jsdPublic": true,
+     "self": "https://example.atlassian.net/rest/api/3/issue/62184/comment/63123",
+     "updateAuthor": {
+      "accountId": "70121:00000000-0000-0000-0000-000000000000",
+      "accountType": "atlassian",
+      "active": true,
+      "displayName": "Reviewer Four",
+      "self": "https://example.atlassian.net/rest/api/3/user?accountId=70121%3A00000000-0000-0000-0000-000000000000",
+      "timeZone": "Africa/Johannesburg"
+     },
+     "updated": "2026-12-04T16:56:35.922+0200"
+    }
+   ],
+   "maxResults": 3,
+   "self": "https://example.atlassian.net/rest/api/3/issue/62184/comment",
+   "startAt": 0,
+   "total": 3
+  },
+  "description": null,
+  "summary": "(Guardians) - QA Drop task (SFA BS)"
+ },
+ "id": "62184",
+ "key": "ISOW-2226",
+ "self": "https://example.atlassian.net/rest/api/3/issue/62184"
+}

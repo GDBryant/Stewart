@@ -1,0 +1,135 @@
+// Jira REST v3 adapters. All endpoint shapes verified live in M0 (modules/atlassian/README.md).
+import type { AtlassianClient } from "./client.js";
+import { adfToText, textToAdf } from "./adf.js";
+import { AtlassianError, normalizeJiraKey, type JiraComment, type JiraIssue, type JiraSearchRow, type JiraTransition, type Page } from "./types.js";
+
+const enc = encodeURIComponent;
+
+interface AdfDoc { type?: string; content?: unknown[] }
+
+function displayName(u: unknown): string | undefined {
+  if (!u || typeof u !== "object") return undefined;
+  const n = (u as Record<string, unknown>)["displayName"];
+  return typeof n === "string" ? n : undefined;
+}
+
+interface RawComment { id?: unknown; author?: unknown; created?: unknown; body?: unknown }
+function toComment(c: RawComment): JiraComment {
+  return {
+    id: String(c.id ?? ""),
+    author: displayName(c.author) ?? "unknown",
+    created: typeof c.created === "string" ? c.created : "",
+    body: adfToText(c.body),
+  };
+}
+
+/** GET /rest/api/3/myself → { accountId, displayName }. */
+export async function myself(client: AtlassianClient, signal?: AbortSignal): Promise<{ accountId: string; displayName: string }> {
+  const r = await client.getJson<Record<string, unknown>>("/rest/api/3/myself", signal);
+  return { accountId: String(r["accountId"] ?? ""), displayName: String(r["displayName"] ?? "") };
+}
+
+async function getComments(client: AtlassianClient, key: string, maxResults: number, signal?: AbortSignal): Promise<JiraComment[]> {
+  const r = await client.getJson<{ comments?: RawComment[] }>(`/rest/api/3/issue/${enc(key)}/comment?orderBy=-created&maxResults=${maxResults}`, signal);
+  return (r.comments ?? []).map(toComment);
+}
+
+async function getTransitions(client: AtlassianClient, key: string, signal?: AbortSignal): Promise<JiraTransition[]> {
+  const r = await client.getJson<{ transitions?: { id?: unknown; name?: unknown; to?: { name?: unknown } }[] }>(`/rest/api/3/issue/${enc(key)}/transitions`, signal);
+  return (r.transitions ?? []).map((t) => ({
+    id: String(t.id ?? ""),
+    name: typeof t.name === "string" ? t.name : "",
+    toStatus: typeof t.to?.name === "string" ? t.to.name : "",
+  }));
+}
+
+/** GET the issue plus newest comments (default 10) and transitions; ADF description/comments converted to text. */
+export async function getIssue(client: AtlassianClient, key: string, opts?: { maxComments?: number }, signal?: AbortSignal): Promise<JiraIssue> {
+  const k = normalizeJiraKey(key);
+  const f = "summary,description,status,issuetype,assignee,reporter,parent,labels";
+  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/${enc(k)}?fields=${f}`, signal);
+  const fields = (raw["fields"] ?? {}) as Record<string, unknown>;
+  const comments = await getComments(client, k, opts?.maxComments ?? 10, signal);
+  const transitions = await getTransitions(client, k, signal);
+  return mapIssue(k, fields, { baseUrl: client.baseUrl, comments, transitions });
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" ? v : undefined;
+}
+
+function issueType(fields: Record<string, unknown>): string {
+  const it = fields["issuetype"];
+  return (it && typeof it === "object" ? str((it as Record<string, unknown>)["name"]) : undefined) ?? "";
+}
+
+function issueLabels(fields: Record<string, unknown>): string[] {
+  return Array.isArray(fields["labels"]) ? (fields["labels"] as unknown[]).map(String) : [];
+}
+
+function mapIssue(k: string, fields: Record<string, unknown>, extra: { baseUrl: string; comments: JiraComment[]; transitions: JiraTransition[] }): JiraIssue {
+  const status = (fields["status"] ?? {}) as Record<string, unknown>;
+  const cat = (status["statusCategory"] ?? {}) as Record<string, unknown>;
+  const parent = (fields["parent"] ?? null) as Record<string, unknown> | null;
+  return {
+    key: k,
+    summary: str(fields["summary"]) ?? "",
+    description: adfToText(fields["description"] ?? null),
+    status: str(status["name"]) ?? "",
+    statusCategory: str(cat["key"]) ?? "",
+    type: issueType(fields),
+    assignee: displayName(fields["assignee"]),
+    reporter: displayName(fields["reporter"]),
+    parentKey: parent ? str(parent["key"]) : undefined,
+    labels: issueLabels(fields),
+    url: `https://${extra.baseUrl.replace("https://", "")}/browse/${k}`,
+    comments: extra.comments,
+    transitions: extra.transitions,
+  };
+}
+
+/** POST /rest/api/3/search/jql (old GET /search is 410 Gone); `next` = nextPageToken, absent when isLast. */
+export async function searchIssues(
+  client: AtlassianClient, jql: string, opts?: { maxResults?: number; nextPageToken?: string }, signal?: AbortSignal,
+): Promise<Page<JiraSearchRow>> {
+  const max = Math.min(opts?.maxResults ?? 20, 50);
+  const body: Record<string, unknown> = { jql, maxResults: max, fields: ["summary", "status", "assignee"] };
+  if (opts?.nextPageToken) body["nextPageToken"] = opts.nextPageToken;
+  const r = await client.postJson<{ issues?: { key?: unknown; fields?: Record<string, unknown> }[]; nextPageToken?: unknown; isLast?: boolean }>(
+    "/rest/api/3/search/jql", body, { signal, idempotent: true },
+  );
+  const results = (r.issues ?? []).map((i) => {
+    const fields = i.fields ?? {};
+    const status = (fields["status"] ?? {}) as Record<string, unknown>;
+    return {
+      key: String(i.key ?? ""),
+      summary: typeof fields["summary"] === "string" ? fields["summary"] : "",
+      status: typeof status["name"] === "string" ? status["name"] : "",
+      assignee: displayName(fields["assignee"]),
+      url: `https://${client.baseUrl.replace("https://", "")}/browse/${String(i.key ?? "")}`,
+    } satisfies JiraSearchRow;
+  });
+  return r.isLast === true ? { results } : { results, next: String(r.nextPageToken ?? "") };
+}
+
+export { getComments, getTransitions };
+
+/** POST an ADF comment; returns { id }. */
+export async function addComment(client: AtlassianClient, key: string, text: string, signal?: AbortSignal): Promise<{ id: string }> {
+  const k = normalizeJiraKey(key);
+  const r = await client.postJson<{ id?: unknown }>(`/rest/api/3/issue/${enc(k)}/comment`, { body: textToAdf(text) }, { signal });
+  return { id: String(r.id ?? "") };
+}
+
+/** POST a transition; void (invalid id → server 400). */
+export async function transitionIssue(client: AtlassianClient, key: string, transitionId: string, signal?: AbortSignal): Promise<void> {
+  const k = normalizeJiraKey(key);
+  await client.postJson(`/rest/api/3/issue/${enc(k)}/transitions`, { transition: { id: transitionId } }, { signal });
+}
+
+/** Guard used by tools: refuse an empty JQL before any network call. */
+export function requireJql(jql: string): string {
+  const j = jql.trim();
+  if (!j) throw new AtlassianError("InvalidSite", "jql must not be empty");
+  return j;
+}

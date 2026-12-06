@@ -1,0 +1,71 @@
+{
+ "expand": "renderedFields,names,schema,operations,editmeta,changelog,versionedRepresentations",
+ "fields": {
+  "assignee": {
+   "accountId": "712020:00000000-0000-0000-0000-000000000000",
+   "accountType": "atlassian",
+   "active": true,
+   "displayName": "Example User",
+   "emailAddress": "user@example.com",
+   "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+   "timeZone": "Africa/Johannesburg"
+  },
+  "description": {
+   "content": [
+    {
+     "attrs": {
+      "localId": "eebf8f5c6064"
+     },
+     "content": [
+      {
+       "text": "OrderSystem responds duplicate records found.",
+       "type": "text"
+      }
+     ],
+     "type": "paragraph"
+    }
+   ],
+   "type": "doc",
+   "version": 1
+  },
+  "issuetype": {
+   "avatarId": 10315,
+   "description": "Created by Jira Agile - do not edit or delete. Issue type for a user story.",
+   "entityId": "78f81d90-dbdd-4824-833f-111ee68e4b64",
+   "hierarchyLevel": 0,
+   "iconUrl": "https://example.atlassian.net/rest/api/2/universal_avatar/view/type/issuetype/avatar/10315?size=medium",
+   "id": "11390",
+   "name": "Story",
+   "self": "https://example.atlassian.net/rest/api/3/issuetype/11390",
+   "subtask": false
+  },
+  "labels": [],
+  "reporter": {
+   "accountId": "712020:00000000-0000-0000-0000-000000000000",
+   "accountType": "atlassian",
+   "active": true,
+   "displayName": "Example User",
+   "emailAddress": "user@example.com",
+   "self": "https://example.atlassian.net/rest/api/3/user?accountId=712020%3A00000000-0000-0000-0000-000000000000",
+   "timeZone": "Africa/Johannesburg"
+  },
+  "status": {
+   "description": "",
+   "iconUrl": "https://example.atlassian.net/",
+   "id": "11293",
+   "name": "In Development",
+   "self": "https://example.atlassian.net/rest/api/3/status/11293",
+   "statusCategory": {
+    "colorName": "yellow",
+    "id": 4,
+    "key": "indeterminate",
+    "name": "In Progress",
+    "self": "https://example.atlassian.net/rest/api/3/statuscategory/4"
+   }
+  },
+  "summary": "Investigating bug on submission of an order to OrderSystem."
+ },
+ "id": "62112",
+ "key": "BBO-99",
+ "self": "https://example.atlassian.net/rest/api/3/issue/62112"
+}
