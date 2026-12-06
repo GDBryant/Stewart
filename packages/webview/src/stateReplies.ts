@@ -64,25 +64,9 @@ export class StoreReplies {
     },
     "setup.qualify.result": (m) => {
       const k = `${m.channel}:${m.model}`;
-      const qualResults = { ...this.state.qualResults, [k]: { agent: m.agent, function: m.function, error: m.error } };
-      if (!this.state.qualBusy) return this.patch({ qualResults }); // stray/duplicate result (e.g. a single Qualify after the bulk): record only, don't touch the latch
-      // Bulk in flight: drop the key from the pending list (duplicates only re-record); stray pairs (not in the bulk) never touch the counter or the success line.
-      const pending = this.state.qualPending?.filter((x) => x !== k);
-      const wasBulk = (this.state.qualPending ?? []).includes(k);
-      const done = wasBulk && !(this.state.qualDone ?? []).includes(k) ? [...(this.state.qualDone ?? []), k] : this.state.qualDone;
-      if (pending === undefined) {
-        const left = (this.state.qualRemaining ?? 1) - 1;
-        return this.patch({ qualResults, qualDone: done, ...(left > 0 ? { qualRemaining: left } : { qualBusy: false, qualRemaining: undefined }) });
-      }
-      const finished = !pending.length;
-      this.patch({
-        qualResults,
-        qualDone: done,
-        ...(finished
-          ? { qualBusy: false, qualRemaining: undefined, qualPending: undefined, qualTotal: undefined }
-          : { qualRemaining: pending.length, qualPending: pending }),
-      });
-      if (finished) this.host.requestConfig(); // bulk finished: the config reply clears the success line
+      this.patch({ qualResults: { ...this.state.qualResults, [k]: { agent: m.agent, function: m.function, error: m.error } } });
+      if (!this.state.qualBusy) return; // stray/duplicate result (e.g. a single Qualify after the bulk): record only, don't touch the latch
+      this.onQualifyBulk(k);
     },
     "integrations.atlassian.status.result": (m) => this.patch({ atlassianSites: m.sites }),
     "integrations.atlassian.connect.result": (m) => this.onAtlassianResult(m),
@@ -99,6 +83,31 @@ export class StoreReplies {
   }
   private patch(p: Partial<State>): void {
     this.host.patch(p);
+  }
+
+  /** Bulk in flight: drop the key from the pending list (duplicates only re-record); stray pairs (not in the bulk) never touch the counter or the success line. */
+  private onQualifyBulk(k: string): void {
+    const wasBulk = (this.state.qualPending ?? []).includes(k);
+    const done = wasBulk && !(this.state.qualDone ?? []).includes(k) ? [...(this.state.qualDone ?? []), k] : this.state.qualDone;
+    const pending = this.state.qualPending?.filter((x) => x !== k);
+    if (pending === undefined) {
+      const left = (this.state.qualRemaining ?? 1) - 1;
+      this.settleQualify(done, left);
+      return;
+    }
+    const finished = !pending.length;
+    this.patch({
+      qualDone: done,
+      ...(finished
+        ? { qualBusy: false, qualRemaining: undefined, qualPending: undefined, qualTotal: undefined }
+        : { qualRemaining: pending.length, qualPending: pending }),
+    });
+    if (finished) this.host.requestConfig(); // bulk finished: the config reply clears the success line
+  }
+
+  /** Legacy bulk latch without a pending list: count down the counter, releasing it on zero. */
+  private settleQualify(done: string[] | undefined, left: number): void {
+    this.patch({ qualDone: done, ...(left > 0 ? { qualRemaining: left } : { qualBusy: false, qualRemaining: undefined }) });
   }
 
   onReply(m: Reply): void {

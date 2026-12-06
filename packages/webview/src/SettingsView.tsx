@@ -152,15 +152,13 @@ function AgentsBulkBar({ store, channels, agents }: { store: Store; channels: Ch
   const done = store.state.qualDone;
   const fresh = !stale.length && !busy && !done;
   if (fresh) return null;
+  const statusText = () => (busy ? `Re-qualifying ${store.state.qualRemaining ?? pending.length} of ${store.state.qualTotal ?? stale.length}… (${pending.map(toName).join(", ")})` : done?.length ? `Re-qualified: ${done.map(toName).join(", ")}` : "");
+  const indicator = () => (busy ? <Spinner /> : done?.length ? <span class="hint">✓</span> : null);
   return (
     <div class="row">
-      {busy ? <Spinner /> : done?.length ? <span class="hint">✓</span> : null}
+      {indicator()}
       <span class="hint" role="status">
-        {busy
-          ? `Re-qualifying ${store.state.qualRemaining ?? pending.length} of ${store.state.qualTotal ?? stale.length}… (${pending.map(toName).join(", ")})`
-          : done?.length
-            ? `Re-qualified: ${done.map(toName).join(", ")}`
-            : ""}
+        {statusText()}
       </span>
       {stale.length > 0 ? (
         <button
