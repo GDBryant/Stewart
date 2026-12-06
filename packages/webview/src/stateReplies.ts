@@ -27,7 +27,7 @@ export class StoreReplies {
   constructor(private readonly host: Pick<HandlerHost, "getState" | "patch" | "post" | "nextItemSeq" | "nextInsertSeq" | "requestConfig">) {}
 
   private replyHandlers: ReplyHandlers = {
-    config: (m) => this.patch({ config: { files: m.files, summary: m.summary, errors: m.errors, secrets: m.secrets }, lastError: undefined }),
+    config: (m) => this.patch({ config: { files: m.files, summary: m.summary, errors: m.errors, secrets: m.secrets }, lastError: undefined, ...(this.state.qualDone ? { qualDone: undefined } : {}) }),
     "channel.test.result": (m) =>
       this.patch({ channelTest: { ...this.state.channelTest, [m.channelId]: { ok: m.ok, models: m.models, error: m.error, reasoning: m.reasoning } } }),
     "channel.probe.result": (m) =>
@@ -63,13 +63,26 @@ export class StoreReplies {
       this.host.post({ type: "config.get" });
     },
     "setup.qualify.result": (m) => {
-      const busy = this.state.qualBusy ?? false;
-      const left = (this.state.qualRemaining ?? 1) - 1;
+      const k = `${m.channel}:${m.model}`;
+      const qualResults = { ...this.state.qualResults, [k]: { agent: m.agent, function: m.function, error: m.error } };
+      if (!this.state.qualBusy) return this.patch({ qualResults }); // stray/duplicate result (e.g. a single Qualify after the bulk): record only, don't touch the latch
+      // Bulk in flight: drop the key from the pending list (duplicates only re-record); stray pairs (not in the bulk) never touch the counter or the success line.
+      const pending = this.state.qualPending?.filter((x) => x !== k);
+      const wasBulk = (this.state.qualPending ?? []).includes(k);
+      const done = wasBulk && !(this.state.qualDone ?? []).includes(k) ? [...(this.state.qualDone ?? []), k] : this.state.qualDone;
+      if (pending === undefined) {
+        const left = (this.state.qualRemaining ?? 1) - 1;
+        return this.patch({ qualResults, qualDone: done, ...(left > 0 ? { qualRemaining: left } : { qualBusy: false, qualRemaining: undefined }) });
+      }
+      const finished = !pending.length;
       this.patch({
-        qualResults: { ...this.state.qualResults, [`${m.channel}:${m.model}`]: { agent: m.agent, function: m.function, error: m.error } },
-        ...(left > 0 ? { qualRemaining: left } : { qualBusy: false, qualRemaining: undefined }),
+        qualResults,
+        qualDone: done,
+        ...(finished
+          ? { qualBusy: false, qualRemaining: undefined, qualPending: undefined, qualTotal: undefined }
+          : { qualRemaining: pending.length, qualPending: pending }),
       });
-      if (busy && left === 0) this.host.requestConfig(); // bulk finished: pull the fresh qualified records
+      if (finished) this.host.requestConfig(); // bulk finished: the config reply clears the success line
     },
     "integrations.atlassian.status.result": (m) => this.patch({ atlassianSites: m.sites }),
     "integrations.atlassian.connect.result": (m) => this.onAtlassianResult(m),
@@ -138,7 +151,8 @@ export class StoreReplies {
 
   /** Sidecar link came up after this panel loaded: clear the start error and re-run the load-time requests. */
   private onSidecarReady(): void {
-    this.patch({ lastError: undefined, questions: [], approvals: [], refreshBusy: false, busyRunId: undefined });
+    // A restart also kills any in-flight qualify: drop the latch so the UI can't stay stuck "Re-qualifying".
+    this.patch({ lastError: undefined, questions: [], approvals: [], refreshBusy: false, busyRunId: undefined, qualBusy: false, qualPending: undefined, qualRemaining: undefined, qualTotal: undefined, qualDone: undefined });
     this.host.post({ type: "ready" });
     this.host.post({ type: "permissions.bypass" });
     this.host.post({ type: "slash.list" });

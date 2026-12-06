@@ -131,6 +131,12 @@ export interface State {
   /** Bulk Re-qualify in flight; how many setup.qualify results are still outstanding. */
   qualBusy?: boolean;
   qualRemaining?: number;
+  /** channel:model keys still awaiting a setup.qualify.result (bulk only). */
+  qualPending?: string[];
+  /** Total pairs in the in-flight bulk Re-qualify. */
+  qualTotal?: number;
+  /** Names of the pairs just re-qualified (bulk finished); cleared on the next config reply. */
+  qualDone?: string[];
   /** Session-only dismiss of the Settings config warnings; resets when the webview reloads. */
   warningsDismissed?: boolean;
   probeResults: Record<string, { ok: boolean; caps?: Record<string, unknown>; probedAt?: number; cached?: boolean; catalog?: import("./bridge.js").CatalogInfo; error?: string }>;

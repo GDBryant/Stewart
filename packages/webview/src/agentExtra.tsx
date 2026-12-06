@@ -3,6 +3,7 @@ import type { Store } from "./state.js";
 import type { AgentSummary, ChannelSummary } from "./bridge.js";
 import { agentCosts } from "./bridge.js";
 import { editChannelContext, readChannelContext } from "./ctxEdit.js";
+import { Spinner } from "./Busy.js";
 
 /** An agent is unmetered when its billing says so, or when an openai-compatible channel (other than aif) has no billing set. */
 export function isUnmeteredAgent(item: AgentSummary, ch: ChannelSummary | undefined): boolean {
@@ -156,7 +157,11 @@ export function AgentExtra({ item, channels, store }: { item: AgentSummary; chan
         </button>
       )}
       <ProbeStatus probe={probe} waiting={waiting} />
-      <QualStatus qual={qual} />
+      {store.state.qualPending?.includes(`${item.channel}:${item.model}`) ? (
+        <span class="hint" role="status"><Spinner /> qualifying…</span>
+      ) : (
+        <QualStatus qual={qual} />
+      )}
       <button class="small" onClick={() => { store.qualifyModel(item.channel, item.model); store.requestConfig(); }}>Qualify</button>
       <button class="small" disabled={waiting} onClick={() => { setPending({ prev: probe }); store.probeModel(item.channel, item.model, true); }}>
         {probe ? "Re-probe" : "Probe"}

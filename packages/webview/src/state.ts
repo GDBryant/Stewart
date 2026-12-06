@@ -195,7 +195,7 @@ export class Store {
   /** Bulk Re-qualify: setup.qualify per stale (channel, model), latched until every result lands. */
   requalifyAll(stale: { channel: string; model: string }[]): void {
     if (!stale.length || this.state.qualBusy) return;
-    this.patch({ qualBusy: true, qualRemaining: stale.length });
+    this.patch({ qualBusy: true, qualRemaining: stale.length, qualTotal: stale.length, qualPending: stale.map((p) => `${p.channel}:${p.model}`), qualDone: undefined });
     for (const p of stale) this.bridge.post({ type: "setup.qualify", channel: p.channel, model: p.model });
   }
   setSecret(ref: string, value: string): void {

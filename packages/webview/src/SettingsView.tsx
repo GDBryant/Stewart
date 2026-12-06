@@ -17,6 +17,7 @@ import { SecuritySection } from "./securitySection.js";
 import { SettingsEditor } from "./settingsEditor.js";
 import { QuestionCard } from "./MessageItem.js";
 import { IntegrationsSection } from "./integrationsSection.js";
+import { Spinner } from "./Busy.js";
 
 export { looksLikeKey };
 
@@ -145,18 +146,32 @@ interface TabData {
 /** Above the agent list: re-run the (expensive) tools/context qualification suites for every agent with a stale record. */
 function AgentsBulkBar({ store, channels, agents }: { store: Store; channels: ChannelSummary[]; agents: AgentSummary[] }) {
   const stale = staleAgentPairs(agents, channels);
-  const busy = store.state.qualBusy ?? false;
-  if (!stale.length) return null;
+  const toName = (k: string) => agents.find((a) => `${a.channel}:${a.model}` === k)?.id ?? k;
+  const pending = store.state.qualPending ?? [];
+  const busy = pending.length > 0;
+  const done = store.state.qualDone;
+  const fresh = !stale.length && !busy && !done;
+  if (fresh) return null;
   return (
     <div class="row">
-      <button
-        class="small"
-        disabled={busy}
-        title="Runs the tools and function qualification suites for each of these agents — several model requests each"
-        onClick={() => store.requalifyAll(stale)}
-      >
-        {busy ? `Re-qualifying ${store.state.qualRemaining ?? 0} of ${stale.length}…` : `Re-qualify ${stale.length} stale agent${stale.length === 1 ? "" : "s"}`}
-      </button>
+      {busy ? <Spinner /> : done?.length ? <span class="hint">✓</span> : null}
+      <span class="hint" role="status">
+        {busy
+          ? `Re-qualifying ${store.state.qualRemaining ?? pending.length} of ${store.state.qualTotal ?? stale.length}… (${pending.map(toName).join(", ")})`
+          : done?.length
+            ? `Re-qualified: ${done.map(toName).join(", ")}`
+            : ""}
+      </span>
+      {stale.length > 0 ? (
+        <button
+          class="small"
+          disabled={busy}
+          title="Runs the tools and function qualification suites for each of these agents — several model requests each"
+          onClick={() => store.requalifyAll(stale)}
+        >
+          {busy ? "Working…" : `Re-qualify ${stale.length} stale agent${stale.length === 1 ? "" : "s"}`}
+        </button>
+      ) : null}
     </div>
   );
 }
