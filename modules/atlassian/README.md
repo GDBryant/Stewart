@@ -41,6 +41,14 @@ Documented from the Atlassian Cloud API reference and the M0-verified client beh
 - `PUT /rest/api/3/issue/{key}?fields=description` body `{ fields: { description: ADF } }` → expected **204** empty; replace semantics (the ADF doc is the new full body).
 - All three go through `AtlassianClient`: writes are non-idempotent by default, so no 5xx retry (D12) — already covered by `client.test.ts`.
 
+### Jira summary read + update (ASD-4)
+
+Documented from the Atlassian Cloud API reference and the M1 pattern (the `?fields=…` PUT shape); **live verification on the altron site is still pending** — re-run this section's checks on the first live `jira_edit_summary` run and update.
+
+- `GET /rest/api/3/issue/{key}?fields=summary` → `fields.summary` is a **plain string** (never ADF — Jira summaries are a text field); `""` when unset.
+- `PUT /rest/api/3/issue/{key}?fields=summary` body `{ fields: { summary: "<plain string>" } }` → expected **204** empty; replace semantics. The 255-char limit is server-enforced (400 `errorMessages` surface via the client mapping); not checked client-side.
+- Non-idempotent write, so no 5xx retry (D12) — same as the description PUT above.
+
 ### Jira writes (verified round-trip on a live ticket, cleaned up after)
 
 - `POST /rest/api/3/issue/{key}/comment` with ADF body → **201**, returns the full comment object (`id`, `body` as ADF, `created`, `author`, `self`). Blank-line paragraphs and `hardBreak` round-trip **exactly** as sent.

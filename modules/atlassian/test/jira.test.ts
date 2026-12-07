@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { streamOf, type Fetcher, type FetchResponse } from "@stewart/kernel";
-import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getTransitions, myself, requireJql, resolvedCreateIssueType, searchIssues, textToAdf, transitionIssue } from "../src/api.js";
+import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getIssueSummary, getTransitions, myself, requireJql, resolvedCreateIssueType, searchIssues, textToAdf, transitionIssue, updateIssueSummary } from "../src/api.js";
 
 const SITE = "https://example.atlassian.net";
 const fx = (n: string) => readFileSync(resolve(import.meta.dirname, `fixtures/${n}`), "utf8");
@@ -261,6 +261,70 @@ describe("resolvedCreateIssueType", () => {
     expect(e.code).toBe("NotFound");
     expect(e.opts?.detail).toBeTruthy();
     expect(String(e.opts?.detail)).toMatch(/permission|exist/i);
+  });
+});
+
+describe("getIssueSummary", () => {
+  it("reads the current summary from ?fields=summary", async () => {
+    const routes: Record<string, string> = {
+      [`${SITE}/rest/api/3/issue/BBO-99?fields=summary`]: JSON.stringify({ key: "BBO-99", fields: { summary: "Duplicate records" } }),
+    };
+    const c = client(route(routes));
+    await expect(getIssueSummary(c, "bbo-99")).resolves.toBe("Duplicate records");
+  });
+
+  it("maps a missing summary to an empty string", async () => {
+    const routes: Record<string, string> = {
+      [`${SITE}/rest/api/3/issue/BBO-99?fields=summary`]: JSON.stringify({ key: "BBO-99", fields: {} }),
+    };
+    const c = client(route(routes));
+    await expect(getIssueSummary(c, "BBO-99")).resolves.toBe("");
+  });
+});
+
+describe("updateIssueSummary", () => {
+  const PUT_URL = `${SITE}/rest/api/3/issue/BBO-99?fields=summary`;
+
+  it("PUTs ?fields=summary with a plain-string body (no ADF)", async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      return { status: 204, headers: {}, body: null };
+    };
+    const c = client(fetch);
+    await expect(updateIssueSummary(c, "bbo-99", "New title")).resolves.toBeUndefined();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ url: PUT_URL, method: "PUT" });
+    expect(JSON.parse(calls[0]!.body!)).toEqual({ fields: { summary: "New title" } });
+  });
+
+  it("does not retry a 5xx PUT (D12): exactly one PUT attempt", async () => {
+    let puts = 0;
+    const fetch: Fetcher = async (_u, init) => {
+      if (init.method === "PUT") puts += 1;
+      return { status: 500, headers: {}, body: streamOf(["boom"]) };
+    };
+    const c = client(fetch);
+    await expect(updateIssueSummary(c, "BBO-99", "x")).rejects.toMatchObject({ code: "Upstream" });
+    expect(puts).toBe(1);
+  });
+
+  it("maps a PUT 404 to a NotFound error (key deleted after the pre-read GET)", async () => {
+    const fetch: Fetcher = async (_u, init) =>
+      init.method === "PUT" ? { status: 404, headers: {}, body: streamOf([fx("jira-error-404.json")]) } : { status: 200, headers: {}, body: streamOf([JSON.stringify({ key: "NOPE-1", fields: { summary: "old" } })]) };
+    const c = client(fetch);
+    await expect(updateIssueSummary(c, "NOPE-1", "new")).rejects.toMatchObject({ code: "NotFound" });
+  });
+
+  it("maps a PUT 403 to a NoAccess permission error", async () => {
+    const fetch: Fetcher = async (_u, init) =>
+      init.method === "PUT"
+        ? { status: 403, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["You do not have permission to edit this issue."] })]) }
+        : { status: 200, headers: {}, body: streamOf([JSON.stringify({ key: "BBO-99", fields: { summary: "old" } })]) };
+    const c = client(fetch);
+    const e = await updateIssueSummary(c, "BBO-99", "new").catch((x) => x);
+    expect(e).toBeInstanceOf(AtlassianError);
+    expect(e.code).toBe("NoAccess");
   });
 });
 

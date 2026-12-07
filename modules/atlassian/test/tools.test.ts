@@ -102,7 +102,7 @@ describe("atlassianTools", () => {
   it("exposes connect + jira read + confluence read + jira write tools when a site is connected", async () => {
     const c = await creds(R({ status: "connected" }));
     const tools = atlassianTools(deps(c));
-    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "confluence_write_page", "jira_create_issue", "jira_edit_description"]);
+    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "confluence_write_page", "jira_create_issue", "jira_edit_description", "jira_edit_summary"]);
   });
 });
 
@@ -754,6 +754,92 @@ describe("jira_edit_description", () => {
     await expect(run(t, { key: "nope", description: "x" })).rejects.toThrow(/invalid/i);
     await expect(run(t, { key: "BBO-99", description: "  " })).rejects.toThrow(/non-empty/);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("jira_edit_summary", () => {
+  const GET_URL = `${SITE}/rest/api/3/issue/BBO-99?fields=summary`;
+  const PUT_URL = `${SITE}/rest/api/3/issue/BBO-99?fields=summary`;
+
+  async function editCreds(over: CredsOpts = {}) {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (init.method === "PUT") return { status: 204, headers: {}, body: null };
+      return { status: 200, headers: {}, body: streamOf([JSON.stringify({ key: "BBO-99", fields: { summary: "Duplicate records" } })]) };
+    };
+    return { calls, c: await creds({ status: "connected", fetch, ...over }) };
+  }
+
+  it("preview is kind other with the per-issue category and the external group", async () => {
+    const { c } = await editCreds();
+    const t = toolByName(atlassianTools(deps(c)), "jira_edit_summary");
+    expect(t.requiresApproval).toBe(true);
+    expect(t.category).toBe("ATLASSIAN");
+    expect(await t.preview!({ key: "bbo-99", summary: "x" })).toEqual({ kind: "other", category: "ATLASSIAN:BBO-99", external: { group: "ATLASSIAN" } });
+    expect(await t.preview!({ key: "not a key", summary: "x" })).toEqual({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } });
+  });
+
+  it("replaces the summary: GET the current one, then PUT the plain string; names the old title", async () => {
+    const { calls, c } = await editCreds();
+    const out = await run(toolByName(atlassianTools(deps(c)), "jira_edit_summary"), { key: "bbo-99", summary: "Renamed title" });
+    expect(out).toBe('Summary replaced for BBO-99 (was: "Duplicate records")');
+    expect(calls[0]).toMatchObject({ url: GET_URL, method: "GET" });
+    const put = calls[1]!;
+    expect(put.url).toBe(PUT_URL);
+    expect(put.method).toBe("PUT");
+    expect(JSON.parse(put.body!)).toEqual({ fields: { summary: "Renamed title" } });
+  });
+
+  it("refuses a secret-flagged summary with no network call (D17)", async () => {
+    const { calls, c } = await editCreds();
+    const ctx: ToolExecCtx = { projectText: () => ({ status: "redacted", text: "x" }) };
+    await expect(run(toolByName(atlassianTools(deps(c)), "jira_edit_summary"), { key: "BBO-99", summary: "pw: hunter2" }, ctx)).rejects.toThrow(/secret/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not retry a 5xx PUT (D12): the GET + first PUT are the only requests", async () => {
+    const calls: { method?: string }[] = [];
+    const fetch: Fetcher = async (_u, init) => {
+      calls.push({ method: init.method });
+      return init.method === "PUT" ? { status: 500, headers: {}, body: streamOf(["boom"]) } : { status: 200, headers: {}, body: streamOf([JSON.stringify({ key: "BBO-99", fields: { summary: "old" } })]) };
+    };
+    const c = await creds({ status: "connected", fetch });
+    await expect(run(toolByName(atlassianTools(deps(c)), "jira_edit_summary"), { key: "BBO-99", summary: "x" })).rejects.toThrow(/500|upstream/i);
+    expect(calls).toEqual([{ method: "GET" }, { method: "PUT" }]);
+  });
+
+  it("surfaces the server error via formatAtlassianError", async () => {
+    const fetch: Fetcher = async (_u, init) =>
+      init.method === "PUT"
+        ? { status: 403, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["You do not have permission to edit this issue."] })]) }
+        : { status: 200, headers: {}, body: streamOf([JSON.stringify({ key: "BBO-99", fields: { summary: "old" } })]) };
+    const c = await creds({ status: "connected", fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "jira_edit_summary"), { key: "BBO-99", summary: "x" }).catch((x) => x);
+    expect(String(e.message)).toContain("No permission to access this Atlassian resource");
+    expect(String(e.message)).toContain("You do not have permission to edit this issue.");
+  });
+
+  it("surfaces the 404 for a missing issue", async () => {
+    const fetch: Fetcher = async () => ({ status: 404, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["Issue does not exist or you do not have permission to see it."] })]) });
+    const c = await creds({ status: "connected", fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "jira_edit_summary"), { key: "NOPE-1", summary: "x" }).catch((x) => x);
+    expect(String(e.message)).toMatch(/not found|permission/i);
+  });
+
+  it("rejects an invalid key and an empty summary before any network call", async () => {
+    const { calls, c } = await editCreds();
+    const t = toolByName(atlassianTools(deps(c)), "jira_edit_summary");
+    await expect(run(t, { key: "nope", summary: "x" })).rejects.toThrow(/invalid/i);
+    await expect(run(t, { key: "BBO-99", summary: "  " })).rejects.toThrow(/non-empty/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("connect's connected message names jira_edit_summary", async () => {
+    const c = await creds(R({ status: "connected" }));
+    const tools = atlassianTools(deps(c, "I've connected it"));
+    const out = await run(toolByName(tools, "atlassian_connect"), { reason: "rename BBO-99" });
+    expect(out).toContain("jira_edit_summary");
   });
 });
 

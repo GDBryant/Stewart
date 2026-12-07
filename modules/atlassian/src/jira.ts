@@ -211,6 +211,22 @@ export async function updateIssueDescription(client: AtlassianClient, key: strin
   await client.putJson(`/rest/api/3/issue/${enc(k)}?fields=description`, { fields: { description: markdownToAdf(markdown) } }, { signal });
 }
 
+/** GET /rest/api/3/issue/{key}?fields=summary → the current summary ("" when unset). */
+export async function getIssueSummary(client: AtlassianClient, key: string, signal?: AbortSignal): Promise<string> {
+  const k = normalizeJiraKey(key);
+  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/${enc(k)}?fields=summary`, signal);
+  const fields = (raw["fields"] ?? {}) as Record<string, unknown>;
+  return str(fields["summary"]) ?? "";
+}
+
+/** PUT /rest/api/3/issue/{key}?fields=summary with a plain-string body (replace semantics). A write: never retried (D12).
+ *  Shape follows the documented Jira REST v3 API and the description pattern (updateIssueDescription below);
+ *  live verification pending (modules/atlassian/README.md). A wrong shape surfaces as a server 400 via formatAtlassianError. */
+export async function updateIssueSummary(client: AtlassianClient, key: string, summary: string, signal?: AbortSignal): Promise<void> {
+  const k = normalizeJiraKey(key);
+  await client.putJson(`/rest/api/3/issue/${enc(k)}?fields=summary`, { fields: { summary } }, { signal });
+}
+
 /** POST a transition; void (invalid id → server 400). */
 export async function transitionIssue(client: AtlassianClient, key: string, transitionId: string, signal?: AbortSignal): Promise<void> {
   const k = normalizeJiraKey(key);

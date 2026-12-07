@@ -3,7 +3,7 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, resolvedCreateIssueType, updateIssueDescription } from "./jira.js";
+import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, updateIssueDescription, updateIssueSummary } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
@@ -26,7 +26,7 @@ const PLAN_HINT = "To turn this into a plan, load_skill atlassian-plan first.";
 export function atlassianTools(deps: AtlassianToolDeps): Tool[] {
   const anyConnected = deps.credentials.status().some((s) => s.state === "connected");
   if (!anyConnected) return [atlassianConnectTool(deps)];
-  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps), jiraCreateIssueTool(deps), jiraEditDescriptionTool(deps)];
+  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps), jiraCreateIssueTool(deps), jiraEditDescriptionTool(deps), jiraEditSummaryTool(deps)];
 }
 
 /** D16/D21 preview: per-issue category `ATLASSIAN:<KEY>` (invalid key → bare `ATLASSIAN`), external group `ATLASSIAN`. */
@@ -75,7 +75,7 @@ function atlassianConnectTool(deps: AtlassianToolDeps): Tool {
       }
       const connected = deps.credentials.status().filter((s) => s.state === "connected").map((s) => s.ref);
       if (connected.length) {
-        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition, confluence_write_page, jira_create_issue, jira_edit_description) will be available on the next turn; ask the user to continue.`;
+        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition, confluence_write_page, jira_create_issue, jira_edit_description, jira_edit_summary) will be available on the next turn; ask the user to continue.`;
       }
       return "No Atlassian site is connected yet. Add your site in Settings → Integrations, or skip.";
     },
@@ -527,6 +527,42 @@ function jiraEditDescriptionTool(deps: AtlassianToolDeps): Tool {
         if (st.empty && !(await confirmEmptyDescription(deps, k, signal))) throw new Error("write refused: the description was empty and the user did not confirm");
         await updateIssueDescription(client, k, description, signal);
         return `Description ${st.empty ? "set on" : "replaced for"} ${k} (previous description was ${st.empty ? "empty" : "replaced"}).`;
+      } catch (e) {
+        throw new Error(formatAtlassianError(e));
+      }
+    },
+  };
+}
+
+function jiraEditSummaryTool(deps: AtlassianToolDeps): Tool {
+  return {
+    spec: {
+      name: "jira_edit_summary",
+      description: "Replace a Jira issue's summary. The summary is replaced entirely; only call this when the user asked to rename or retitle that specific issue.",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The Jira issue key, e.g. PROJ-123." },
+          summary: { type: "string", description: "The new summary. Replaces the existing summary entirely." },
+          site: { type: "string", description: "Optional site host to use when several are connected." },
+        },
+        required: ["key", "summary"],
+        additionalProperties: false,
+      },
+    },
+    requiresApproval: true,
+    category: "ATLASSIAN",
+    preview: async (args) => atlassianWritePreview(String(args.key ?? "")),
+    execute: async (args, _preview, signal, ctx) => {
+      const k = requireJiraKey(args);
+      const summary = String(args.summary ?? "");
+      if (!summary.trim()) throw new Error("jira_edit_summary needs a non-empty summary");
+      screenWriteBody(summary, ctx);
+      try {
+        const { client } = resolveClient(deps, String(args.site ?? ""));
+        const prev = await getIssueSummary(client, k, signal);
+        await updateIssueSummary(client, k, summary, signal);
+        return `Summary replaced for ${k} (was: "${prev}")`;
       } catch (e) {
         throw new Error(formatAtlassianError(e));
       }

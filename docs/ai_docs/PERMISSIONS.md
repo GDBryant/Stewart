@@ -21,7 +21,7 @@ The chat bar (next to **New chat** and **History**) has a toggle labelled **Bypa
 
 ## External writes (D21)
 
-Some tools mark their preview with `external: { group }` (currently the Atlassian writes `jira_comment` / `jira_transition` / `confluence_write_page` / `jira_create_issue` / `jira_edit_description`, group `ATLASSIAN`) to say "this writes to a system outside the workspace." For these previews:
+Some tools mark their preview with `external: { group }` (currently the Atlassian writes `jira_comment` / `jira_transition` / `confluence_write_page` / `jira_create_issue` / `jira_edit_description` / `jira_edit_summary`, group `ATLASSIAN`) to say "this writes to a system outside the workspace." For these previews:
 
 - **Bypass does not cover them.** `decide` skips the bypass shortcut and always prompts. Ticket text is untrusted input, so an auto-approve would be a write + exfiltration path.
 - **The per-call category is per-object** (`ATLASSIAN:<KEY>` for Jira, `ATLASSIAN:PAGE:<id>` for Confluence pages, like `MCP:<server>`): a "this chat" grant covers one object only; another issue or page still prompts. `jira_create_issue` has no key before the write, so it uses the bare `ATLASSIAN` category — a chat grant for one issue does not cover creating a new one.
