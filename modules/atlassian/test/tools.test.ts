@@ -25,10 +25,10 @@ const TRANSITIONS = { transitions: [{ id: "4", name: "Deployment Ready", to: { n
 const TRANSITIONS_URL = `${SITE}/rest/api/3/issue/BBO-99/transitions`;
 const SEARCH_URL = `${SITE}/rest/api/3/search/jql`;
 const SEARCH = { isLast: true, issues: [{ key: "BBO-100", fields: { summary: "Fix bug", status: { name: "To Do" }, assignee: { displayName: "Example User" } } }] };
-const PAGE_URL = `${SITE}/wiki/api/v2/pages/998408194?expand=body.storage`;
+const PAGE_URL = `${SITE}/wiki/rest/api/content/998408194?expand=space,version,body.storage`;
 const PAGE_CHILDREN_URL = `${SITE}/wiki/api/v2/pages/998408194/direct-children?limit=50`;
 const CQL_URL = (limit: number) => `${SITE}/wiki/rest/api/search?cql=type%20%3D%20page&limit=${limit}`;
-const CONF_PAGE = { id: "998408194", title: "Aurora Delivery Report", body: { storage: { value: "<p><strong>Status:</strong> ON TRACK</p>" } }, _links: { webui: "/spaces/BO/pages/998408194/Aurora+Report" } };
+const CONF_PAGE = { id: "998408194", title: "Aurora Delivery Report", space: { key: "BO" }, version: { number: 3 }, body: { storage: { value: "<p><strong>Status:</strong> ON TRACK</p>" } }, _links: { webui: "/spaces/BO/pages/998408194/Aurora+Report" } };
 const CONF_CHILDREN = { results: [{ id: "163901", title: "Meeting notes", type: "page" }] };
 const CONF_CQL = { results: [{ content: { id: "998408194", title: "Aurora Delivery Report", type: "page", space: { key: "BO" }, _links: { webui: "/spaces/BO/pages/998408194/Aurora+Report" } } }], totalSize: 1 };
 
@@ -270,7 +270,7 @@ describe("confluence_page", () => {
   });
 
   it("a bodyless page prints the fixed do-not-guess line, not invented text", async () => {
-    const bodyless = `${SITE}/wiki/api/v2/pages/1?expand=body.storage`;
+    const bodyless = `${SITE}/wiki/rest/api/content/1?expand=space,version,body.storage`;
     const bodylessKids = `${SITE}/wiki/api/v2/pages/1/direct-children?limit=50`;
     const c = await conf({ [bodyless]: JSON.stringify({ id: "1", title: "T", body: {}, _links: { webui: "/x" } }), [bodylessKids]: JSON.stringify(CONF_CHILDREN) });
     const out = await run(toolByName(atlassianTools(deps(c)), "confluence_page"), { page: "1" });
@@ -414,7 +414,7 @@ describe("jira_transition", () => {
 });
 
 describe("confluence_write_page", () => {
-  const GET_STATE_URL = `${SITE}/wiki/api/v2/pages/998408194?expand=version`;
+  const GET_STATE_URL = `${SITE}/wiki/rest/api/content/998408194?expand=space,version,body.storage`;
   const PUT_URL = `${SITE}/wiki/api/v2/pages/998408194`;
 
   async function writeCreds(state: Record<string, unknown>, over: CredsOpts = {}) {
@@ -430,8 +430,10 @@ describe("confluence_write_page", () => {
     return { calls, c: await creds({ status: "connected", fetch, ...over }) };
   }
 
+  // v1 shapes (GET /wiki/rest/api/content/{id}): space is an object with `key`; body.storage present for every page.
   const withBody = { id: "998408194", title: "Old", version: { number: 1 }, space: { key: "BO" }, body: { storage: { value: "<p>old</p>" } } };
-  const emptyBody = { id: "998408194", title: "Old", version: { number: 3 }, space: { key: "BO" }, body: {} };
+  const emptyBody = { id: "998408194", title: "Old", version: { number: 3 }, space: { key: "BO" }, body: { storage: { value: "  " } } };
+  const noBody = { id: "998408194", title: "Old", version: { number: 3 }, space: { key: "BO" }, body: {} };
 
   it("preview is kind other with the per-page category and the external group", async () => {
     const { c } = await writeCreds(withBody);
@@ -452,6 +454,7 @@ describe("confluence_write_page", () => {
     expect(put.url).toBe(PUT_URL);
     expect(put.method).toBe("PUT");
     expect(JSON.parse(put.body!)).toEqual({
+      id: "998408194",
       status: "current",
       title: "New title",
       version: { number: 2 },
@@ -467,6 +470,16 @@ describe("confluence_write_page", () => {
     expect(out).toContain("version 3 → 4");
     expect(out).toContain("body was empty");
     expect(calls.some((x) => x.method === "PUT")).toBe(true);
+  });
+
+  it("does not ask for confirmation when body.storage is missing (unknown body ≠ empty)", async () => {
+    const { calls, c } = await writeCreds(noBody);
+    const i = interactionWith("Skip"); // the default answer would be a refusal — a prompt here would fail the run
+    const d = { credentials: c, interaction: i, sessionId: "s1", runId: "r1", roleId: "lead" };
+    const out = await run(toolByName(atlassianTools(d), "confluence_write_page"), { page: "998408194", title: "T", body: "hello" });
+    expect(out).toContain("previous body replaced");
+    expect(calls.some((x) => x.method === "PUT")).toBe(true);
+    expect(i.prompts).toHaveLength(0);
   });
 
   it("refuses the write without a PUT when the empty-body confirmation is declined", async () => {

@@ -1,0 +1,35 @@
+{
+  "id": "998408194",
+  "type": "page",
+  "title": "Aurora Delivery Report for Week Ending 23 October 2026",
+  "version": {
+   "by": { "displayName": "Reviewer Two", "emailAddress": "reviewer2@example.com", "type": "known" },
+   "when": "2026-10-23T15:18:28.567+00:00",
+   "message": "",
+   "number": 6,
+   "minorEdit": false
+  },
+  "metadata": { "labels": [], "attachments": {} },
+  "space": {
+   "id": 621346818,
+   "key": "BO",
+   "name": "Boxer Project",
+   "homepageId": "753958916"
+  },
+  "history": {
+   "created": "2026-10-23T11:19:00.710+00:00",
+   "lastUpdated": "2026-10-23T15:18:28.567+00:00",
+   "createdBy": { "displayName": "Reviewer Two", "type": "known" }
+  },
+  "body": {
+   "storage": {
+    "value": "<p local-id=\"592227c5\"><strong>Reporting Period:</strong> Week Ending 23 October 2026<br /><strong>Prepared for:</strong> Retailer / Aurora Programme Stakeholders<br /><strong>Prepared by:</strong> Reviewer Two<br /><br /><strong>Overall Programme Status:</strong> <strong>ON TRACK WITH TARGETED FOCUS AREAS</strong> \ud83d\udfe2</p><h2 local-id=\"735eb3a9\">1. Executive Summary</h2><p local-id=\"7ec81c5c\">Phase 1 (Canteen Deployment) and Phase 2 (Frontline Baseline) have been released, with Canteen requiring a new Bug fix, which is currently being fixed.</p><h3 local-id=\"2aa85d03c3a9\" style=\"margin-left: 30.0px;\">3.1 Aurora Functionality: Work Status</h3><ac:image ac:align=\"center\" ac:layout=\"wide\" ac:original-height=\"296\" ac:original-width=\"706\" ac:custom-width=\"true\" ac:local-id=\"34b0bf2f49\" ac:alt=\"Screenshot 2026-10-23 133506.png\" ac:width=\"842\"><ri:attachment ri:filename=\"Screenshot 2026-10-23 133506.png\" ri:version-at-save=\"1\" /></ac:image><h2 local-id=\"73cce457ffac\">3. Functionality Progress - Overviews:</h2><h3 local-id=\"cc0e773fa5c9\" style=\"margin-left: 30.0px;\">3.3 Reporting: Work Status</h3><ac:image ac:align=\"center\" ac:layout=\"wide\" ac:original-height=\"260\" ac:original-width=\"580\" ac:custom-width=\"true\" ac:local-id=\"7c54773fa5c9\" ac:alt=\"Screenshot 2026-10-23 133547.png\" ac:width=\"876\"><ri:attachment ri:filename=\"Screenshot 2026-10-23 133547.png\" ri:version-at-save=\"1\" /></ac:image><p local-id=\"34b0bf2f4d\">Reporting is in progress. &amp;</p>",
+    "representation": "storage"
+   }
+  },
+  "_links": {
+   "webui": "/spaces/BO/pages/998408194/Aurora+Delivery+Report+for+Week+Ending+23+October+2026",
+   "tinyui": "/x/AoCCOw",
+   "self": "https://example.atlassian.net/wiki/rest/api/content/998408194"
+  }
+}
