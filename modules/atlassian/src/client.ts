@@ -96,6 +96,11 @@ export class AtlassianClient {
     return this.request<T>(path, "POST", body, o);
   }
 
+  /** PUT with a JSON body (Confluence v2 page update); never idempotent by default (D12: writes are not retried). */
+  async putJson<T>(path: string, body: unknown, o: { signal?: AbortSignal; idempotent?: boolean } = {}): Promise<T> {
+    return this.request<T>(path, "PUT", body, o);
+  }
+
   private async request<T>(
     path: string, method: string, body: unknown, o: JsonOpts,
   ): Promise<T> {
@@ -138,6 +143,7 @@ export class AtlassianClient {
     }
     if (status === 403) throw new AtlassianError("NoAccess", "No permission for this Atlassian resource (403)", { status: 403 });
     if (status === 404) throw new AtlassianError("NotFound", "Resource not found or no permission (404)", { status: 404 });
+    if (status === 409) throw new AtlassianError("Upstream", "page was modified (409); do not retry", { status: 409 });
     if (status === 429) {
       const ra = parseRetryAfter(headers["retry-after"]) ?? 5;
       throw new AtlassianError("RateLimited", `Rate limited; retry after ${ra}s`, { status: 429, retryAfterSec: ra });
@@ -157,10 +163,11 @@ export class AtlassianClient {
     const signal = a.o.signal;
     let res;
     try {
+      const withJsonBody = method === "POST" || method === "PUT";
       res = await this.opts.fetch(`${this.baseUrl}${path}`, {
         method,
-        headers: { Authorization: auth, Accept: "application/json", ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
-        ...(method === "POST" ? { body: body === undefined ? undefined : JSON.stringify(body) } : {}),
+        headers: { Authorization: auth, Accept: "application/json", ...(withJsonBody ? { "Content-Type": "application/json" } : {}) },
+        ...(withJsonBody ? { body: body === undefined ? undefined : JSON.stringify(body) } : {}),
         signal,
       });
     } catch (e) {

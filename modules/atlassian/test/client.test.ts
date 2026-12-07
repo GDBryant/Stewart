@@ -7,9 +7,9 @@ function ok(body: string, headers: Record<string, string> = {}): FetchResponse {
   return { status: 200, headers, body: streamOf([body]) };
 }
 
-function scripted(routes: ((url: string, body?: string) => FetchResponse | "throw")[], calls: { url: string; body?: string }[] = []): Fetcher {
+function scripted(routes: ((url: string, body?: string) => FetchResponse | "throw")[], calls: { url: string; body?: string; method?: string; headers?: Record<string, string> }[] = []): Fetcher {
   return async (url, init) => {
-    calls.push({ url, body: init.body });
+    calls.push({ url, body: init.body, method: init.method, headers: init.headers });
     const next = routes.shift();
     if (!next) throw new Error(`no scripted response for ${url}`);
     const r = next(url, init.body);
@@ -99,6 +99,40 @@ describe("typed errors", () => {
     await Promise.resolve();
     ac.abort();
     await expect(p).rejects.toThrow(/Aborted|AbortError/);
+  });
+});
+
+describe("putJson", () => {
+  it("sends the JSON body with Content-Type and parses the response", async () => {
+    const calls: { url: string; body?: string; method?: string; headers?: Record<string, string> }[] = [];
+    const c = client(scripted([(u) => ok('{"id":"9"}')], calls));
+    await expect(c.putJson("/wiki/api/v2/pages/9", { title: "T" })).resolves.toEqual({ id: "9" });
+    expect(calls[0]!.method).toBe("PUT");
+    expect(calls[0]!.body).toBe(JSON.stringify({ title: "T" }));
+    expect(calls[0]!.headers).toMatchObject({ "Content-Type": "application/json", Accept: "application/json" });
+  });
+
+  it("maps 409 to Upstream with the conflict message", async () => {
+    const c = client(scripted([() => ({ status: 409, headers: {}, body: streamOf(['{"title":"Version conflict"}']) })]));
+    const e = await c.putJson("/wiki/api/v2/pages/9", { title: "T" }).catch((x) => x);
+    expect(e).toBeInstanceOf(AtlassianError);
+    expect(e.code).toBe("Upstream");
+    expect(e.opts?.status).toBe(409);
+    expect(e.message).toBe("page was modified (409); do not retry");
+  });
+
+  it("never retries a PUT on 5xx (D12: writes are not retried)", async () => {
+    const calls: { url: string; body?: string; method?: string }[] = [];
+    const c = client(scripted([() => ({ status: 503, headers: {}, body: streamOf([]) })], calls));
+    await expect(c.putJson("/x", { a: 1 })).rejects.toMatchObject({ code: "Upstream" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("never retries on 409 (a conflict is not transient)", async () => {
+    const calls: { url: string; body?: string; method?: string }[] = [];
+    const c = client(scripted([() => ({ status: 409, headers: {}, body: streamOf(["{}"]) })], calls));
+    await expect(c.putJson("/x", { a: 1 })).rejects.toMatchObject({ code: "Upstream" });
+    expect(calls).toHaveLength(1);
   });
 });
 

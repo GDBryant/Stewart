@@ -102,7 +102,7 @@ describe("atlassianTools", () => {
   it("exposes connect + jira read + confluence read + jira write tools when a site is connected", async () => {
     const c = await creds(R({ status: "connected" }));
     const tools = atlassianTools(deps(c));
-    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition"]);
+    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "confluence_write_page"]);
   });
 });
 
@@ -410,6 +410,94 @@ describe("jira_transition", () => {
     expect(String(e.message)).toContain("4 (Deployment Ready → QA Deployment Ready)");
     // only the GET transitions call happened
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("confluence_write_page", () => {
+  const GET_STATE_URL = `${SITE}/wiki/api/v2/pages/998408194?expand=version`;
+  const PUT_URL = `${SITE}/wiki/api/v2/pages/998408194`;
+
+  async function writeCreds(state: Record<string, unknown>, over: CredsOpts = {}) {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (init.method === "PUT") {
+        const v = JSON.parse(init.body!).version.number;
+        return { status: 200, headers: {}, body: streamOf([JSON.stringify({ version: { number: v } })]) };
+      }
+      return { status: 200, headers: {}, body: streamOf([JSON.stringify(state)]) };
+    };
+    return { calls, c: await creds({ status: "connected", fetch, ...over }) };
+  }
+
+  const withBody = { id: "998408194", title: "Old", version: { number: 1 }, space: { key: "BO" }, body: { storage: { value: "<p>old</p>" } } };
+  const emptyBody = { id: "998408194", title: "Old", version: { number: 3 }, space: { key: "BO" }, body: {} };
+
+  it("preview is kind other with the per-page category and the external group", async () => {
+    const { c } = await writeCreds(withBody);
+    const t = toolByName(atlassianTools(deps(c)), "confluence_write_page");
+    expect(t.requiresApproval).toBe(true);
+    expect(await t.preview!({ page: "998408194", title: "T", body: "b" })).toEqual({ kind: "other", category: "ATLASSIAN:PAGE:998408194", external: { group: "ATLASSIAN" } });
+    expect(await t.preview!({ page: "not a page", title: "T", body: "b" })).toEqual({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } });
+  });
+
+  it("writes the page: GET state then PUT the storage-converted body with version+1", async () => {
+    const { calls, c } = await writeCreds(withBody);
+    const out = await run(toolByName(atlassianTools(deps(c)), "confluence_write_page"), { page: "998408194", title: "New title", body: "# Head\n**bold** text" });
+    expect(out).toContain("version 1 → 2");
+    expect(out).toContain("previous body replaced");
+    expect(out).toContain("viewpage.action?pageId=998408194");
+    expect(calls[0]).toMatchObject({ url: GET_STATE_URL, method: "GET" });
+    const put = calls[1]!;
+    expect(put.url).toBe(PUT_URL);
+    expect(put.method).toBe("PUT");
+    expect(JSON.parse(put.body!)).toEqual({
+      status: "current",
+      title: "New title",
+      version: { number: 2 },
+      body: { storage: { value: "<h1>Head</h1>\n<p><strong>bold</strong> text</p>", representation: "storage" } },
+      space: { key: "BO" },
+    });
+  });
+
+  it("asks for confirmation when the body is empty and writes only on 'Write it'", async () => {
+    const { calls, c } = await writeCreds(emptyBody);
+    const t = toolByName(atlassianTools(deps(c, "Write it")), "confluence_write_page");
+    const out = await run(t, { page: "998408194", title: "T", body: "hello" });
+    expect(out).toContain("version 3 → 4");
+    expect(out).toContain("body was empty");
+    expect(calls.some((x) => x.method === "PUT")).toBe(true);
+  });
+
+  it("refuses the write without a PUT when the empty-body confirmation is declined", async () => {
+    const { calls, c } = await writeCreds(emptyBody);
+    const t = toolByName(atlassianTools(deps(c, "Cancel")), "confluence_write_page");
+    await expect(run(t, { page: "998408194", title: "T", body: "hello" })).rejects.toThrow(/did not confirm/);
+    expect(calls.filter((x) => x.method === "PUT")).toHaveLength(0);
+  });
+
+  it("refuses a secret-flagged body with no network call (D17)", async () => {
+    const { calls, c } = await writeCreds(withBody);
+    const ctx: ToolExecCtx = { projectText: () => ({ status: "redacted", text: "x" }) };
+    await expect(run(toolByName(atlassianTools(deps(c)), "confluence_write_page"), { page: "998408194", title: "T", body: "pw: hunter2" }, ctx)).rejects.toThrow(/secret/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects missing page, title or body before any network call", async () => {
+    const { calls, c } = await writeCreds(withBody);
+    const t = toolByName(atlassianTools(deps(c)), "confluence_write_page");
+    await expect(run(t, { page: "  ", title: "T", body: "b" })).rejects.toThrow(/page id or URL/);
+    await expect(run(t, { page: "1", title: "  ", body: "b" })).rejects.toThrow(/title/);
+    await expect(run(t, { page: "1", title: "T", body: "  " })).rejects.toThrow(/non-empty body/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("accepts a full page URL and resolves its site", async () => {
+    const { calls, c } = await writeCreds(withBody);
+    const t = toolByName(atlassianTools(deps(c)), "confluence_write_page");
+    const out = await run(t, { page: `${SITE}/wiki/spaces/BO/pages/998408194/Some+Page`, title: "T", body: "hello" });
+    expect(out).toContain("998408194");
+    expect(calls[0]!.url).toBe(GET_STATE_URL);
   });
 });
 

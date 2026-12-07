@@ -4,7 +4,8 @@ import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/to
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
 import { getIssue, searchIssues, getTransitions, addComment, transitionIssue } from "./jira.js";
-import { getPage, listChildren, searchPages } from "./confluence.js";
+import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
+import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl } from "./types.js";
 import type { AtlassianClient } from "./client.js";
 import { formatAtlassianError, projectOutput } from "./format.js";
@@ -25,7 +26,7 @@ const PLAN_HINT = "To turn this into a plan, load_skill atlassian-plan first.";
 export function atlassianTools(deps: AtlassianToolDeps): Tool[] {
   const anyConnected = deps.credentials.status().some((s) => s.state === "connected");
   if (!anyConnected) return [atlassianConnectTool(deps)];
-  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps)];
+  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps)];
 }
 
 /** D16/D21 preview: per-issue category `ATLASSIAN:<KEY>` (invalid key → bare `ATLASSIAN`), external group `ATLASSIAN`. */
@@ -74,7 +75,7 @@ function atlassianConnectTool(deps: AtlassianToolDeps): Tool {
       }
       const connected = deps.credentials.status().filter((s) => s.state === "connected").map((s) => s.ref);
       if (connected.length) {
-        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition) will be available on the next turn; ask the user to continue.`;
+        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition, confluence_write_page) will be available on the next turn; ask the user to continue.`;
       }
       return "No Atlassian site is connected yet. Add your site in Settings → Integrations, or skip.";
     },
@@ -335,6 +336,80 @@ function allowedTransition(transitions: JiraTransition[], k: string, tid: string
     throw new Error(`Invalid transitionId '${tid}' for ${k}. Allowed: ${allowed}`);
   }
   return t;
+}
+
+/** D16/D21 preview: per-page category `ATLASSIAN:PAGE:<id>` (invalid id → bare `ATLASSIAN`), external group `ATLASSIAN`. */
+function pageWritePreview(page: string): { kind: "other"; category: string; external: { group: string } } {
+  const valid = /^\d+$/.test(String(page ?? ""));
+  return { kind: "other", category: valid ? `ATLASSIAN:PAGE:${String(page)}` : "ATLASSIAN", external: { group: "ATLASSIAN" } };
+}
+
+/** Resolve the client + page id from a bare id or a full page URL (a URL's site wins over the requested one). */
+function resolvePageTarget(deps: AtlassianToolDeps, page: string, site: string): { client: AtlassianClient; pageId: string } {
+  const { client, ref } = resolveClient(deps, site);
+  if (/^\d+$/.test(page)) return { client, pageId: page };
+  const parsed = parseConfluenceUrl(page);
+  if (parsed.siteRef === ref) return { client, pageId: parsed.pageId };
+  return { client: resolveClient(deps, parsed.siteRef).client, pageId: parsed.pageId };
+}
+
+interface PageWriteReq { page: string; title: string; body: string; site: string }
+
+/** Ask the user to confirm a write to a page whose body came back empty; false when the answer is not "Write it". */
+function confirmEmptyPage(deps: AtlassianToolDeps, pageId: string, title: string, signal: AbortSignal): Promise<boolean> {
+  return deps.interaction.ask(
+    questionPrompt("confluence_write", `Page ${pageId} ("${title}") has an empty body — the write will start the page from scratch. Continue?`, ["Write it", "Cancel"]),
+    { runId: deps.runId, roleId: deps.roleId }, signal,
+  ).then((o) => o.kind === "answered" && o.value === "Write it");
+}
+
+/** The write flow: GET state → confirm when the body is empty → PUT the storage-converted body. */
+async function doConfluenceWrite(deps: AtlassianToolDeps, req: PageWriteReq, signal: AbortSignal): Promise<string> {
+  const { client, pageId } = resolvePageTarget(deps, req.page, req.site);
+  const st = await getPageWriteState(client, pageId, signal);
+  if (st.previousBodyWasEmpty && !(await confirmEmptyPage(deps, pageId, req.title, signal))) throw new Error("write refused: the page body was empty and the user did not confirm");
+  const r = await putPage(client, pageId, { ...st, title: req.title, storage: markdownToStorageXml(req.body) }, signal);
+  return `Page ${pageId} written (version ${st.previousVersion} → ${r.version}; ${st.previousBodyWasEmpty ? "body was empty" : "previous body replaced"}): https://${client.baseUrl.replace("https://", "")}/wiki/pages/viewpage.action?pageId=${pageId}`;
+}
+
+
+
+function confluenceWritePageTool(deps: AtlassianToolDeps): Tool {
+  return {
+    spec: {
+      name: "confluence_write_page",
+      description: "Replace a Confluence page's body. Body is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. The whole page body is replaced; only call this when the user asked to write or update that page.",
+      parameters: {
+        type: "object",
+        properties: {
+          page: { type: "string", description: "Confluence page id, or a full https://<site>.atlassian.net/wiki/... page URL." },
+          title: { type: "string", description: "The page title to save with the body." },
+          body: { type: "string", description: "The new page body in markdown. Replaces the existing body entirely." },
+          site: { type: "string", description: "Optional site host to use when several are connected (required for a bare page id)." },
+        },
+        required: ["page", "title", "body"],
+        additionalProperties: false,
+      },
+    },
+    requiresApproval: true,
+    awaitsUser: true,
+    category: "ATLASSIAN",
+    preview: async (args) => pageWritePreview(String(args.page ?? "")),
+    execute: async (args, _preview, signal, ctx) => {
+      const page = String(args.page ?? "").trim();
+      const title = String(args.title ?? "").trim();
+      const body = String(args.body ?? "");
+      if (!page) throw new Error("confluence_write_page needs a page id or URL");
+      if (!title) throw new Error("confluence_write_page needs a title");
+      if (!body.trim()) throw new Error("confluence_write_page needs a non-empty body");
+      screenCommentBody(body, ctx);
+      try {
+        return await doConfluenceWrite(deps, { page, title, body, site: String(args.site ?? "") }, signal);
+      } catch (e) {
+        throw new Error(formatAtlassianError(e));
+      }
+    },
+  };
 }
 
 function jiraSearchTool(deps: AtlassianToolDeps): Tool {

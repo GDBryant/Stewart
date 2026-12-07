@@ -218,6 +218,6 @@ describe("integrations.atlassian", () => {
 
     await core.dispatch("integrations.atlassian.connect", { projectId: "p1", site: "https://acme.atlassian.net", email: "u@example.com", token: "tok-1" });
     // Connected: the lead now gets the read tools (Jira + Confluence) and the gated Jira writes alongside connect.
-    expect(wire({ sessionId: "s", runId: "r", roleId: "lead" }).map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition"]);
+    expect(wire({ sessionId: "s", runId: "r", roleId: "lead" }).map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "confluence_write_page"]);
   });
 });

@@ -24,6 +24,60 @@ export async function listChildren(client: AtlassianClient, pageId: string, sign
     }));
 }
 
+/** PUT update of a page (replace semantics: body.storage.value is the NEW full body).
+ *  GETs ?expand=version first for version.number, space.key and whether the existing body was empty;
+ *  PUTs with status:"current" and version.number+1 (409 = page modified under us — no retry, D12). */
+/** Space key from the v2 GET response: `space.key` object form or a bare `spaceKey` string. */
+function spaceKeyOf(r: Record<string, unknown>): string {
+  const space = r["space"] ?? r["spaceKey"];
+  const key = typeof space === "string" ? space : (space && typeof space === "object" ? str((space as Record<string, unknown>)["key"]) : undefined);
+  if (!key) throw new AtlassianError("Upstream", "could not determine the page's space key");
+  return key;
+}
+
+export interface PageWriteState { previousVersion: number; spaceKey: string; previousBodyWasEmpty: boolean }
+
+/** Everything a PUT needs: the GET-derived state plus the new title + storage body. */
+export type PageWrite = PageWriteState & { title: string; storage: string };
+
+/** version.number + whether the existing body is empty (missing or whitespace-only storage value). */
+function pageWriteState(r: Record<string, unknown>): { previousVersion: number; previousBodyWasEmpty: boolean } {
+  const version = (r["version"] ?? {}) as Record<string, unknown>;
+  const previousVersion = typeof version["number"] === "number" ? (version["number"] as number) : 0;
+  const body = (r["body"] ?? {}) as Record<string, unknown>;
+  const storage = (body["storage"] ?? {}) as Record<string, unknown>;
+  const previousBodyWasEmpty = typeof storage["value"] !== "string" || (storage["value"] as string).trim() === "";
+  return { previousVersion, previousBodyWasEmpty };
+}
+
+/** GET the preconditions for a page update: version.number, space.key, existing-body emptiness. */
+export async function getPageWriteState(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<PageWriteState> {
+  const r = await client.getJson<Record<string, unknown>>(`/wiki/api/v2/pages/${enc(pageId)}?expand=version`, signal);
+  return { ...pageWriteState(r), spaceKey: spaceKeyOf(r) };
+}
+
+/** PUT update of a page (replace semantics: body.storage.value is the NEW full body).
+ *  PUTs with status:"current" and version.number+1 (409 = page modified under us — no retry, D12). */
+export async function putPage(client: AtlassianClient, pageId: string, w: PageWrite, signal?: AbortSignal): Promise<{ version: number }> {
+  const put = await client.putJson<{ version?: { number?: unknown } }>(`/wiki/api/v2/pages/${enc(pageId)}`, {
+    status: "current",
+    title: w.title,
+    version: { number: w.previousVersion + 1 },
+    body: { storage: { value: w.storage, representation: "storage" } },
+    space: { key: w.spaceKey },
+  }, { signal });
+  return { version: typeof put?.version?.number === "number" ? put.version.number : w.previousVersion + 1 };
+}
+
+/** Convenience: getPageWriteState then putPage (no user-confirmation seam — tools use the split pair). */
+export async function updatePage(
+  client: AtlassianClient, pageId: string, args: { title: string; storage: string }, signal?: AbortSignal,
+): Promise<{ version: number; previousVersion: number; previousBodyWasEmpty: boolean }> {
+  const st = await getPageWriteState(client, pageId, signal);
+  const { version } = await putPage(client, pageId, { ...st, ...args }, signal);
+  return { version, previousVersion: st.previousVersion, previousBodyWasEmpty: st.previousBodyWasEmpty };
+}
+
 /** GET /wiki/api/v2/pages/{id}?expand=body.storage — storage XHTML converted to text; `body` null when hidden. */
 export async function getPage(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<ConfluencePage> {
   const r = await client.getJson<Record<string, unknown>>(`/wiki/api/v2/pages/${enc(pageId)}?expand=body.storage`, signal);

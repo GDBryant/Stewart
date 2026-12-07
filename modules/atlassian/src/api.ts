@@ -25,7 +25,8 @@ export {
 } from "./client.js";
 export { adfToText, textToAdf } from "./adf.js";
 export { storageToText } from "./storage.js";
-export { listChildren, getPage, searchPages } from "./confluence.js";
+export { listChildren, getPage, searchPages, updatePage, getPageWriteState, putPage, type PageWriteState, type PageWrite } from "./confluence.js";
+export { markdownToStorageXml, xmlEscape } from "./storage-xml.js";
 export {
   addComment,
   getComments,

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { streamOf, type Fetcher } from "@stewart/kernel";
-import { AtlassianClient, getPage, listChildren, searchPages } from "../src/api.js";
+import { AtlassianClient, getPage, listChildren, searchPages, updatePage } from "../src/api.js";
 
 const SITE = "https://example.atlassian.net";
 const fx = (n: string) => readFileSync(resolve(import.meta.dirname, `fixtures/${n}`), "utf8");
@@ -71,6 +71,62 @@ describe("getPage", () => {
     const c = client(route({ [url1]: JSON.stringify({ id: "1", title: "T", body: {}, _links: { webui: "/wiki/x" } }) }));
     const p = await getPage(c, "1");
     expect(p.body).toBeNull();
+  });
+});
+
+describe("updatePage (ASD-2: GET version then PUT replace)", () => {
+  const pageUrl = (expand: string) => `${SITE}/wiki/api/v2/pages/998408194?expand=${expand}`;
+
+  function updateFake(getBody: unknown, putStatus: number = 200, putBody: string = '{"version":{"number":2}}') {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetcher: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (init.method === "PUT") return { status: putStatus, headers: {}, body: streamOf([putBody]) };
+      return { status: 200, headers: {}, body: streamOf([JSON.stringify(getBody)]) };
+    };
+    return { calls, c: new AtlassianClient({ fetch: fetcher, siteRef: "example.atlassian.net", auth: () => "Basic eA==" }) };
+  }
+
+  const pageWithBody = {
+    id: "998408194", title: "Old", version: { number: 1 }, space: { key: "BO" },
+    body: { storage: { value: "<p>old content</p>" } },
+  };
+  const emptyPage = { id: "998408194", title: "Old", version: { number: 3 }, space: { key: "BO" }, body: {} };
+
+  it("GETs the version then PUTs the full replace body with version+1", async () => {
+    const { calls, c } = updateFake(pageWithBody);
+    const r = await updatePage(c, "998408194", { title: "New title", storage: "<p>hello</p>" });
+    expect(calls[0]).toMatchObject({ url: pageUrl("version"), method: "GET" });
+    const put = calls[1]!;
+    expect(put.url).toBe(`${SITE}/wiki/api/v2/pages/998408194`);
+    expect(put.method).toBe("PUT");
+    expect(JSON.parse(put.body!)).toEqual({
+      status: "current",
+      title: "New title",
+      version: { number: 2 },
+      body: { storage: { value: "<p>hello</p>", representation: "storage" } },
+      space: { key: "BO" },
+    });
+    expect(r).toEqual({ version: 2, previousVersion: 1, previousBodyWasEmpty: false });
+  });
+
+  it("reports an empty existing body (missing storage and blank value)", async () => {
+    const { c } = updateFake(emptyPage);
+    expect((await updatePage(c, "998408194", { title: "T", storage: "<p>x</p>" })).previousBodyWasEmpty).toBe(true);
+    const { c: c2 } = updateFake({ ...pageWithBody, body: { storage: { value: "  " } } });
+    expect((await updatePage(c2, "998408194", { title: "T", storage: "<p>x</p>" })).previousBodyWasEmpty).toBe(true);
+  });
+
+  it("maps a 409 to the conflict message and does not retry", async () => {
+    const { calls, c } = updateFake(pageWithBody, 409);
+    const e = await updatePage(c, "998408194", { title: "T", storage: "<p>x</p>" }).catch((x) => x);
+    expect(e.message).toBe("page was modified (409); do not retry");
+    expect(calls.filter((x) => x.method === "PUT")).toHaveLength(1);
+  });
+
+  it("refuses when the response carries no space key", async () => {
+    const { c } = updateFake({ id: "1", version: { number: 1 } });
+    await expect(updatePage(c, "1", { title: "T", storage: "<p>x</p>" })).rejects.toThrow(/space key/);
   });
 });
 
