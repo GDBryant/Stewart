@@ -3,7 +3,7 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, addComment, transitionIssue } from "./jira.js";
+import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, updateIssueDescription } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl } from "./types.js";
@@ -26,7 +26,7 @@ const PLAN_HINT = "To turn this into a plan, load_skill atlassian-plan first.";
 export function atlassianTools(deps: AtlassianToolDeps): Tool[] {
   const anyConnected = deps.credentials.status().some((s) => s.state === "connected");
   if (!anyConnected) return [atlassianConnectTool(deps)];
-  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps)];
+  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps), jiraCreateIssueTool(deps), jiraEditDescriptionTool(deps)];
 }
 
 /** D16/D21 preview: per-issue category `ATLASSIAN:<KEY>` (invalid key → bare `ATLASSIAN`), external group `ATLASSIAN`. */
@@ -75,7 +75,7 @@ function atlassianConnectTool(deps: AtlassianToolDeps): Tool {
       }
       const connected = deps.credentials.status().filter((s) => s.state === "connected").map((s) => s.ref);
       if (connected.length) {
-        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition, confluence_write_page) will be available on the next turn; ask the user to continue.`;
+        return `Connected (${connected.join(", ")}). Atlassian tools (jira_issue, jira_search, confluence_page, confluence_search, jira_comment, jira_transition, confluence_write_page, jira_create_issue, jira_edit_description) will be available on the next turn; ask the user to continue.`;
       }
       return "No Atlassian site is connected yet. Add your site in Settings → Integrations, or skip.";
     },
@@ -244,10 +244,10 @@ function confluenceSearchTool(deps: AtlassianToolDeps): Tool {
 }
 
 /** D17: refuse a body the projector flags before any network call. */
-function screenCommentBody(body: string, ctx: ToolExecCtx | undefined): void {
+function screenWriteBody(body: string, ctx: ToolExecCtx | undefined): void {
   if (!ctx?.projectText) return;
   const r = ctx.projectText(body, "unknown");
-  if (r.status !== "clean") throw new Error("comment not posted: the body contains a secret");
+  if (r.status !== "clean") throw new Error("write refused: the body contains a secret");
 }
 
 function jiraCommentTool(deps: AtlassianToolDeps): Tool {
@@ -275,7 +275,7 @@ function jiraCommentTool(deps: AtlassianToolDeps): Tool {
       const k = normalizeJiraKey(key);
       const body = String(args.body ?? "");
       if (!body.trim()) throw new Error("jira_comment needs a non-empty body");
-      screenCommentBody(body, ctx);
+      screenWriteBody(body, ctx);
       try {
         const { client } = resolveClient(deps, String(args.site ?? ""));
         const r = await addComment(client, k, body, signal);
@@ -402,9 +402,101 @@ function confluenceWritePageTool(deps: AtlassianToolDeps): Tool {
       if (!page) throw new Error("confluence_write_page needs a page id or URL");
       if (!title) throw new Error("confluence_write_page needs a title");
       if (!body.trim()) throw new Error("confluence_write_page needs a non-empty body");
-      screenCommentBody(body, ctx);
+      screenWriteBody(body, ctx);
       try {
         return await doConfluenceWrite(deps, { page, title, body, site: String(args.site ?? "") }, signal);
+      } catch (e) {
+        throw new Error(formatAtlassianError(e));
+      }
+    },
+  };
+}
+
+/** Ask the user to confirm a write to an issue whose description came back empty; false when the answer is not "Write it". */
+function confirmEmptyDescription(deps: AtlassianToolDeps, key: string, signal: AbortSignal): Promise<boolean> {
+  return deps.interaction.ask(
+    questionPrompt("jira_write", `Issue ${key} has an empty description — the write will create it from scratch. Continue?`, ["Write it", "Cancel"]),
+    { runId: deps.runId, roleId: deps.roleId }, signal,
+  ).then((o) => o.kind === "answered" && o.value === "Write it");
+}
+
+function jiraCreateIssueTool(deps: AtlassianToolDeps): Tool {
+  return {
+    spec: {
+      name: "jira_create_issue",
+      description: "Create a Jira issue in a project. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. Only call this when the user asked to create that specific ticket.",
+      parameters: {
+        type: "object",
+        properties: {
+          project: { type: "string", description: "The project key, e.g. ASD." },
+          summary: { type: "string", description: "The issue summary (title)." },
+          description: { type: "string", description: "Optional issue description in markdown." },
+          issuetype: { type: "string", description: "Optional issue type name, e.g. Story." },
+          assignee: { type: "string", description: "Optional assignee display name." },
+          site: { type: "string", description: "Optional site host to use when several are connected." },
+        },
+        required: ["project", "summary"],
+        additionalProperties: false,
+      },
+    },
+    requiresApproval: true,
+    category: "ATLASSIAN",
+    // No key exists yet, so the preview always uses the bare group category.
+    preview: async () => ({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } }),
+    execute: async (args, _preview, signal, ctx) => {
+      const project = String(args.project ?? "").trim();
+      const summary = String(args.summary ?? "");
+      if (!project) throw new Error("jira_create_issue needs a project key");
+      if (!summary.trim()) throw new Error("jira_create_issue needs a non-empty summary");
+      const description = args.description === undefined ? undefined : String(args.description ?? "");
+      screenWriteBody(`${summary}\n${description ?? ""}`, ctx);
+      try {
+        const { client } = resolveClient(deps, String(args.site ?? ""));
+        const r = await createIssue(client, {
+          project,
+          summary,
+          ...(description !== undefined ? { description } : {}),
+          ...(args.issuetype !== undefined ? { issuetype: String(args.issuetype) } : {}),
+          ...(args.assignee !== undefined ? { assignee: String(args.assignee) } : {}),
+        }, signal);
+        return `Created ${r.key}: ${r.url}`;
+      } catch (e) {
+        throw new Error(formatAtlassianError(e));
+      }
+    },
+  };
+}
+
+function jiraEditDescriptionTool(deps: AtlassianToolDeps): Tool {
+  return {
+    spec: {
+      name: "jira_edit_description",
+      description: "Replace a Jira issue's description. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. The whole description is replaced; only call this when the user asked to write or update that ticket's description.",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The Jira issue key, e.g. PROJ-123." },
+          description: { type: "string", description: "The new description in markdown. Replaces the existing description entirely." },
+          site: { type: "string", description: "Optional site host to use when several are connected." },
+        },
+        required: ["key", "description"],
+        additionalProperties: false,
+      },
+    },
+    requiresApproval: true,
+    category: "ATLASSIAN",
+    preview: async (args) => atlassianWritePreview(String(args.key ?? "")),
+    execute: async (args, _preview, signal, ctx) => {
+      const k = requireJiraKey(args);
+      const description = String(args.description ?? "");
+      if (!description.trim()) throw new Error("jira_edit_description needs a non-empty description");
+      screenWriteBody(description, ctx);
+      try {
+        const { client } = resolveClient(deps, String(args.site ?? ""));
+        const st = await getIssueDescription(client, k, signal);
+        if (st.empty && !(await confirmEmptyDescription(deps, k, signal))) throw new Error("write refused: the description was empty and the user did not confirm");
+        await updateIssueDescription(client, k, description, signal);
+        return `Description ${st.empty ? "set on" : "replaced for"} ${k} (previous description was ${st.empty ? "empty" : "replaced"}).`;
       } catch (e) {
         throw new Error(formatAtlassianError(e));
       }

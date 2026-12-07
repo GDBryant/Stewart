@@ -24,18 +24,24 @@ export {
   type ClientOpts,
 } from "./client.js";
 export { adfToText, textToAdf } from "./adf.js";
+export { markdownToAdf } from "./adf-md.js";
 export { storageToText } from "./storage.js";
 export { listChildren, getPage, searchPages, updatePage, getPageWriteState, putPage, type PageWriteState, type PageWrite } from "./confluence.js";
 export { markdownToStorageXml, xmlEscape } from "./storage-xml.js";
 export {
   addComment,
+  createIssue,
   getComments,
   getIssue,
+  getIssueDescription,
   getTransitions,
   myself,
   requireJql,
   searchIssues,
   transitionIssue,
+  updateIssueDescription,
+  type CreateIssueReq,
+  type IssueDescription,
 } from "./jira.js";
 export {
   AtlassianCredentials,

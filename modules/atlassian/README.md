@@ -32,6 +32,15 @@ Verified live against a real Cloud site. Sanitized responses in `test/fixtures/`
 
 `doc`, `paragraph`, `text`, `heading` (`attrs.level` 1-6), `bulletList`/`orderedList`/`listItem`, `codeBlock` (content = text nodes, `attrs.wrap` optional), `blockquote`, `hardBreak`, `table`/`tableRow`/`tableHeader`/`tableCell`, `mention` (`attrs.text` **already includes the leading `@`**), `inlineCard` (`attrs.url` only — render as the bare URL), `mediaSingle` wrapping `media` (`attrs.type:"file"`, `attrs.alt` = filename — render as `[attachment: <alt>]`, body not fetchable), `media`. Text marks: `strong`, `em`, `code`, `link` (`attrs.href`), combinations (e.g. link+strong).
 
+### Jira issue create + description update (ASD-3, M1)
+
+Documented from the Atlassian Cloud API reference and the M0-verified client behaviour; **live verification on the altron site is still pending** (no tool path exists yet to `POST /rest/api/3/issue` — it arrives with the `jira_create_issue` tool; re-run this section's checks then and update).
+
+- `POST /rest/api/3/issue` body `{ fields: { project: { key }, summary, description?: ADF, issuetype?: { name }, assignee?: { name } } }` → expected **201** `{ id, key, self }` (fixture `jira-issue-create-201.json`). 400 envelope confirmed M0-style: `{errorMessages:[...]}` (fixture `jira-error-create-missing-project.json`).
+- `GET /rest/api/3/issue/{key}?fields=description,descriptionHTML` → `fields.description` ADF (M0: always ADF when set, `null` when unset — same rule as the `getIssue` fields request); `descriptionHTML` is plain HTML, kept for the emptiness cross-check only (fixture pair `jira-description-set.json` / `jira-description-empty.json`).
+- `PUT /rest/api/3/issue/{key}?fields=description` body `{ fields: { description: ADF } }` → expected **204** empty; replace semantics (the ADF doc is the new full body).
+- All three go through `AtlassianClient`: writes are non-idempotent by default, so no 5xx retry (D12) — already covered by `client.test.ts`.
+
 ### Jira writes (verified round-trip on a live ticket, cleaned up after)
 
 - `POST /rest/api/3/issue/{key}/comment` with ADF body → **201**, returns the full comment object (`id`, `body` as ADF, `created`, `author`, `self`). Blank-line paragraphs and `hardBreak` round-trip **exactly** as sent.

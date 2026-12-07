@@ -10,17 +10,17 @@ export function xmlEscape(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ENTITIES[c] ?? c);
 }
 
-interface Inline { text: string; bold: boolean; em: boolean; code: boolean; url: string | null }
+export const INLINE_RE = /\*\*([^*]+?)\*\*|\*([^*]+?)\*|`([^`]+?)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+export const FENCE_RE = /^\s*```/;
+export const HEADING_RE = /^(#{1,6})\s+(.*)$/;
+export const BULLET_RE = /^[-*+]\s+(.*)$/;
+export const ORDERED_RE = /^\d+[.)]\s+(.*)$/;
+export const CELL_RE = /^\s*\|(.+)\|\s*$/;
 
-const INLINE_RE = /\*\*([^*]+?)\*\*|\*([^*]+?)\*|`([^`]+?)`|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
-const FENCE_RE = /^\s*```/;
-const HEADING_RE = /^(#{1,6})\s+(.*)$/;
-const BULLET_RE = /^[-*+]\s+(.*)$/;
-const ORDERED_RE = /^\d+[.)]\s+(.*)$/;
-const CELL_RE = /^\s*\|(.+)\|\s*$/;
+export interface Inline { text: string; bold: boolean; em: boolean; code: boolean; url: string | null }
 
 /** Split a line into styled inline segments (unmatched text = plain, always kept). */
-function inlineSegments(line: string): Inline[] {
+export function inlineSegments(line: string): Inline[] {
   const out: Inline[] = [];
   let last = 0;
   for (const m of line.matchAll(INLINE_RE)) {

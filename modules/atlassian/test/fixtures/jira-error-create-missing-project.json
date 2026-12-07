@@ -1,0 +1,8 @@
+{
+ "errorMessages": [
+  "The following required fields are not set for issue 'ASD': Project"
+ ],
+ "errors": {
+  "project": "The following required fields are not set for issue 'ASD': Project"
+ }
+}

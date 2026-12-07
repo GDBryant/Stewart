@@ -1,0 +1,20 @@
+{
+ "id": "62113",
+ "key": "ASD-12",
+ "self": "https://example.atlassian.net/rest/api/3/issue/62113",
+ "fields": {
+  "description": {
+   "type": "doc",
+   "version": 1,
+   "content": [
+    {
+     "type": "paragraph",
+     "content": [
+      { "type": "text", "text": "Existing description body." }
+     ]
+    }
+   ]
+  },
+  "descriptionHTML": "<p>Existing description body.</p>"
+ }
+}

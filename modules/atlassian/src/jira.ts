@@ -1,6 +1,8 @@
-// Jira REST v3 adapters. All endpoint shapes verified live in M0 (modules/atlassian/README.md).
+// Jira REST v3 adapters. All endpoint shapes verified live in M0 (modules/atlassian/README.md);
+// create/description-update shapes verified live in M1 (ASD-3, see README).
 import type { AtlassianClient } from "./client.js";
 import { adfToText, textToAdf } from "./adf.js";
+import { markdownToAdf } from "./adf-md.js";
 import { AtlassianError, normalizeJiraKey, type JiraComment, type JiraIssue, type JiraSearchRow, type JiraTransition, type Page } from "./types.js";
 
 const enc = encodeURIComponent;
@@ -119,6 +121,49 @@ export async function addComment(client: AtlassianClient, key: string, text: str
   const k = normalizeJiraKey(key);
   const r = await client.postJson<{ id?: unknown }>(`/rest/api/3/issue/${enc(k)}/comment`, { body: textToAdf(text) }, { signal });
   return { id: String(r.id ?? "") };
+}
+
+export interface CreateIssueReq {
+  project: string;
+  summary: string;
+  /** Markdown subset (adf-md) converted to an ADF body; omitted when not provided. */
+  description?: string;
+  /** Issue-type name, e.g. "Story". */
+  issuetype?: string;
+  assignee?: string;
+}
+
+/** POST /rest/api/3/issue → 201 { id, key, self }. A write: never idempotent (no 5xx retry, D12). */
+export async function createIssue(client: AtlassianClient, req: CreateIssueReq, signal?: AbortSignal): Promise<{ id: string; key: string; url: string }> {
+  const fields: Record<string, unknown> = {
+    project: { key: req.project.trim() },
+    summary: req.summary,
+  };
+  if (req.description !== undefined && req.description.trim() !== "") fields["description"] = markdownToAdf(req.description);
+  if (req.issuetype !== undefined && req.issuetype.trim() !== "") fields["issuetype"] = { name: req.issuetype.trim() };
+  if (req.assignee !== undefined && req.assignee.trim() !== "") fields["assignee"] = { name: req.assignee.trim() };
+  const r = await client.postJson<{ id?: unknown; key?: unknown }>(
+    "/rest/api/3/issue", { fields }, { signal },
+  );
+  const key = String(r.key ?? "");
+  return { id: String(r.id ?? ""), key, url: key ? `${client.baseUrl}/browse/${key}` : "" };
+}
+
+export interface IssueDescription { key: string; /** ADF converted to text ("" when unset/empty). */ description: string; /** True when the description is unset or whitespace-only. */ empty: boolean }
+
+/** GET /rest/api/3/issue/{key}?fields=description,descriptionHTML → text + emptiness flag (the edit guard). */
+export async function getIssueDescription(client: AtlassianClient, key: string, signal?: AbortSignal): Promise<IssueDescription> {
+  const k = normalizeJiraKey(key);
+  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/${enc(k)}?fields=description,descriptionHTML`, signal);
+  const fields = (raw["fields"] ?? {}) as Record<string, unknown>;
+  const description = adfToText(fields["description"] ?? null);
+  return { key: k, description, empty: description.trim() === "" };
+}
+
+/** PUT /rest/api/3/issue/{key}?fields=description with an ADF body (replace semantics). A write: never retried (D12). */
+export async function updateIssueDescription(client: AtlassianClient, key: string, markdown: string, signal?: AbortSignal): Promise<void> {
+  const k = normalizeJiraKey(key);
+  await client.putJson(`/rest/api/3/issue/${enc(k)}?fields=description`, { fields: { description: markdownToAdf(markdown) } }, { signal });
 }
 
 /** POST a transition; void (invalid id → server 400). */
