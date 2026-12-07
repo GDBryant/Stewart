@@ -49,6 +49,14 @@ Documented from the Atlassian Cloud API reference and the M1 pattern (the `?fiel
 - `PUT /rest/api/3/issue/{key}?fields=summary` body `{ fields: { summary: "<plain string>" } }` → expected **204** empty; replace semantics. The 255-char limit is server-enforced (400 `errorMessages` surface via the client mapping); not checked client-side.
 - Non-idempotent write, so no 5xx retry (D12) — same as the description PUT above.
 
+### Jira status-move helper (ASD-5, `jira_move_status`)
+
+Read-only tool; the move itself stays on the approval-gated `jira_transition`.
+
+- `GET /rest/api/3/issue/{key}?fields=status` → current `status.name` (adapter `getIssueStatus`; same shape as the M0-verified `getIssue` fields request — live verification pending the first live run, like the ASD-3/ASD-4 GETs).
+- `GET /rest/api/3/issue/{key}/transitions` (M0-verified) → distinct live `to.name` values (deduped, server order) become the prompt options, plus "Leave as is".
+- Prompt: `PromptTopic 'jira_status'` — "Move to status <KEY> (currently <status>)?". A chosen target returns `Transition ready: use jira_transition with key <KEY>, transitionId <id> (→ <toStatus>)`; "Leave as is", an empty transition list, and an invalid key (rejected before any network call) all answer with fixed messages and no prompt side effects. No writes, no D17 screening (nothing is posted), no 5xx-retry question (reads may retry per client defaults).
+
 ### Jira writes (verified round-trip on a live ticket, cleaned up after)
 
 - `POST /rest/api/3/issue/{key}/comment` with ADF body → **201**, returns the full comment object (`id`, `body` as ADF, `created`, `author`, `self`). Blank-line paragraphs and `hardBreak` round-trip **exactly** as sent.

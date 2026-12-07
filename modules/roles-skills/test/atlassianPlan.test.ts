@@ -15,6 +15,21 @@ describe("atlassian-plan skill", () => {
     expect(skill!.body).toContain("Never state a field or requirement you did not read");
   });
 
+  it("v2: offers to interrogate the plan, and Jira tickets get status moves plus a branch/commit flow", () => {
+    const skill = DEFAULT_SKILLS.find((s) => s.id === "atlassian-plan");
+    expect(skill!.version).toBe(2);
+    // (c) the interrogate offer is mandatory for every ticket-based plan
+    expect(skill!.body).toContain("Always offer to interrogate the plan");
+    // (a)/(b) status moves via the helper + gated transition, at plan approval and at build end
+    expect(skill!.body).toContain("jira_move_status");
+    expect(skill!.body).toContain("jira_transition");
+    expect(skill!.body).toContain("end of the build");
+    // (d) branch from the current branch, commit when done, never push
+    expect(skill!.body).toContain("create a branch from the current branch");
+    expect(skill!.body).toContain("commit the work on that branch");
+    expect(skill!.body).toContain("Never push");
+  });
+
   it("is bound to the lead role in the default roles.yaml", () => {
     expect(DEFAULT_ROLES_YAML).toContain("atlassian-plan");
     // a user roles.yaml that omits it still gets the skill through the default lead row

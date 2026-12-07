@@ -102,7 +102,7 @@ describe("atlassianTools", () => {
   it("exposes connect + jira read + confluence read + jira write tools when a site is connected", async () => {
     const c = await creds(R({ status: "connected" }));
     const tools = atlassianTools(deps(c));
-    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "confluence_write_page", "jira_create_issue", "jira_edit_description", "jira_edit_summary"]);
+    expect(tools.map((t) => t.spec.name)).toEqual(["atlassian_connect", "jira_issue", "jira_search", "confluence_page", "confluence_search", "jira_comment", "jira_transition", "jira_move_status", "confluence_write_page", "jira_create_issue", "jira_edit_description", "jira_edit_summary"]);
   });
 });
 
@@ -410,6 +410,62 @@ describe("jira_transition", () => {
     expect(String(e.message)).toContain("4 (Deployment Ready → QA Deployment Ready)");
     // only the GET transitions call happened
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe("jira_move_status", () => {
+  const TRANSITION_URL = `${SITE}/rest/api/3/issue/BBO-99/transitions`;
+  const STATUS_URL = `${SITE}/rest/api/3/issue/BBO-99?fields=status`;
+  const STATUS = { fields: { status: { name: "In Development" } } };
+  const TWO_TARGETS = { transitions: [
+    { id: "4", name: "Deployment Ready", to: { name: "QA Deployment Ready" } },
+    { id: "7", name: "Done", to: { name: "Done" } },
+    { id: "8", name: "Re-opened to QA", to: { name: "QA Deployment Ready" } },
+  ] };
+  const moveCreds = (transitions: Record<string, unknown>, over: CredsOpts = {}) =>
+    creds({ status: "connected", routes: { [TRANSITIONS_URL]: JSON.stringify(transitions), [STATUS_URL]: JSON.stringify(STATUS) }, ...over });
+
+  it("is a read tool: no approval, awaits the user, exposed only when a site is connected", async () => {
+    const c = await moveCreds(TRANSITIONS);
+    const t = toolByName(atlassianTools(deps(c, "QA Deployment Ready")), "jira_move_status");
+    expect(t.requiresApproval).toBe(false);
+    expect(t.awaitsUser).toBe(true);
+    expect(t.category).toBeUndefined();
+  });
+
+  it("asks the jira_status question with distinct live toStatus names (deduped, server order) + Leave as is, and returns the matching transitionId", async () => {
+    const c = await moveCreds(TWO_TARGETS);
+    const inter = interactionWith("QA Deployment Ready");
+    const t = toolByName(atlassianTools({ credentials: c, interaction: inter, sessionId: "s1", runId: "r1", roleId: "lead" }), "jira_move_status");
+    const out = await run(t, { key: "BBO-99" });
+    expect(out).toBe("Transition ready: use jira_transition with key BBO-99, transitionId 4 (→ QA Deployment Ready).");
+    const p = inter.prompts[0] as Extract<Prompt<string>, { kind: "question" }>;
+    expect(p.topic).toBe("jira_status");
+    expect(p.question).toBe("Move to status BBO-99 (currently In Development)?");
+    expect(p.options).toEqual(["QA Deployment Ready", "Done", "Leave as is"]);
+  });
+
+  it("a 'Leave as is' answer leaves the issue untouched and performs no write", async () => {
+    const c = await moveCreds(TRANSITIONS);
+    const out = await run(toolByName(atlassianTools(deps(c, "Leave as is")), "jira_move_status"), { key: "BBO-99" });
+    expect(out).toBe("BBO-99 left as is (currently In Development); no transition performed.");
+  });
+
+  it("returns the fixed message with no prompt when no transitions are allowed", async () => {
+    const inter = interactionWith("anything");
+    const c = await moveCreds({ transitions: [] });
+    const t = toolByName(atlassianTools({ credentials: c, interaction: inter, sessionId: "s1", runId: "r1", roleId: "lead" }), "jira_move_status");
+    const out = await run(t, { key: "BBO-99" });
+    expect(out).toBe("No status move available from In Development for BBO-99.");
+    expect(inter.prompts).toHaveLength(0);
+  });
+
+  it("rejects an invalid key before any network call", async () => {
+    const calls: { url: string }[] = [];
+    const fetch: Fetcher = async (url) => { calls.push({ url }); return { status: 200, headers: {}, body: streamOf([JSON.stringify(TRANSITIONS)]) }; };
+    const c = await moveCreds(TRANSITIONS, { fetch });
+    await expect(run(toolByName(atlassianTools(deps(c)), "jira_move_status"), { key: "nope" })).rejects.toThrow(/invalid Jira issue key/);
+    expect(calls).toHaveLength(0);
   });
 });
 

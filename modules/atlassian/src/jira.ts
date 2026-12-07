@@ -211,6 +211,14 @@ export async function updateIssueDescription(client: AtlassianClient, key: strin
   await client.putJson(`/rest/api/3/issue/${enc(k)}?fields=description`, { fields: { description: markdownToAdf(markdown) } }, { signal });
 }
 
+/** GET /rest/api/3/issue/{key}?fields=status → the current status name ("" when unset). */
+export async function getIssueStatus(client: AtlassianClient, key: string, signal?: AbortSignal): Promise<string> {
+  const k = normalizeJiraKey(key);
+  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/${enc(k)}?fields=status`, signal);
+  const status = ((raw["fields"] ?? {}) as Record<string, unknown>)["status"] as Record<string, unknown>;
+  return str(status["name"]) ?? "";
+}
+
 /** GET /rest/api/3/issue/{key}?fields=summary → the current summary ("" when unset). */
 export async function getIssueSummary(client: AtlassianClient, key: string, signal?: AbortSignal): Promise<string> {
   const k = normalizeJiraKey(key);

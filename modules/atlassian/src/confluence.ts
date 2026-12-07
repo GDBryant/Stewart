@@ -87,10 +87,14 @@ export async function updatePage(
 /** GET /wiki/rest/api/content/{id}?expand=space,version,body.storage (v1) — the v2 pages endpoint omits `space`
  *  and, for some pages, `body.storage` (verified live 2026-12-07); v1 carries both.
  *  Storage XHTML converted to text; `body` null when the storage value is absent (do not guess). */
+/** `body.storage.value` → converted text, or `null` when absent (do not guess). */
+function pageBodyText(body: Record<string, unknown>): string | null {
+  const value = ((body["storage"] ?? {}) as Record<string, unknown>)["value"];
+  return typeof value === "string" ? storageToText(value) : null;
+}
+
 export async function getPage(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<ConfluencePage> {
   const r = await client.getJson<Record<string, unknown>>(`/wiki/rest/api/content/${enc(pageId)}?expand=space,version,body.storage`, signal);
-  const body = (r["body"] ?? {}) as Record<string, unknown>;
-  const storage = (body["storage"] ?? {}) as Record<string, unknown>;
   const links = (r["_links"] ?? {}) as Record<string, unknown>;
   const webui = str(links["webui"]);
   const title = str(r["title"]) ?? "";
@@ -100,7 +104,7 @@ export async function getPage(client: AtlassianClient, pageId: string, signal?: 
     id: String(r["id"] ?? ""),
     title,
     spaceKey: str(space["key"]),
-    body: typeof storage["value"] === "string" ? storageToText(storage["value"]) : null,
+    body: pageBodyText((r["body"] ?? {}) as Record<string, unknown>),
     version: typeof version["number"] === "number" ? (version["number"] as number) : undefined,
     url: `https://${client.baseUrl.replace("https://", "")}/wiki${webui ?? ""}`,
   };

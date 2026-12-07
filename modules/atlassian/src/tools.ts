@@ -3,7 +3,7 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, updateIssueDescription, updateIssueSummary } from "./jira.js";
+import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, updateIssueDescription, updateIssueSummary } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
@@ -26,7 +26,7 @@ const PLAN_HINT = "To turn this into a plan, load_skill atlassian-plan first.";
 export function atlassianTools(deps: AtlassianToolDeps): Tool[] {
   const anyConnected = deps.credentials.status().some((s) => s.state === "connected");
   if (!anyConnected) return [atlassianConnectTool(deps)];
-  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), confluenceWritePageTool(deps), jiraCreateIssueTool(deps), jiraEditDescriptionTool(deps), jiraEditSummaryTool(deps)];
+  return [atlassianConnectTool(deps), jiraIssueTool(deps), jiraSearchTool(deps), confluencePageTool(deps), confluenceSearchTool(deps), jiraCommentTool(deps), jiraTransitionTool(deps), jiraMoveStatusTool(deps), confluenceWritePageTool(deps), jiraCreateIssueTool(deps), jiraEditDescriptionTool(deps), jiraEditSummaryTool(deps)];
 }
 
 /** D16/D21 preview: per-issue category `ATLASSIAN:<KEY>` (invalid key → bare `ATLASSIAN`), external group `ATLASSIAN`. */
@@ -323,6 +323,58 @@ function jiraTransitionTool(deps: AtlassianToolDeps): Tool {
         return `Transitioned ${k} via ${t.name} → ${t.toStatus}.`;
       } catch (e) {
         throw new Error(e instanceof Error && e.message.startsWith("Invalid transitionId") ? e.message : formatAtlassianError(e));
+      }
+    },
+  };
+}
+
+const LEAVE_AS_IS = "Leave as is";
+
+/** Distinct live `toStatus` names (server order, deduped) + "Leave as is". */
+function moveStatusOptions(transitions: JiraTransition[]): string[] {
+  const seen = new Set<string>();
+  const statuses: string[] = [];
+  for (const t of transitions) {
+    if (t.toStatus && !seen.has(t.toStatus)) { seen.add(t.toStatus); statuses.push(t.toStatus); }
+  }
+  return [...statuses, LEAVE_AS_IS];
+}
+
+/** Read-only helper (ASD-5): offer the live workflow statuses as a prompt and return the transitionId to
+ *  hand to the approval-gated jira_transition — no write happens here. */
+function jiraMoveStatusTool(deps: AtlassianToolDeps): Tool {
+  return {
+    spec: {
+      name: "jira_move_status",
+      description: "Offer to move a Jira issue to its next status: fetches the issue's live workflow transitions and asks the user which status to move to (or leave it as is). Read-only — returns the transitionId to pass to the approval-gated jira_transition.",
+      parameters: {
+        type: "object",
+        properties: {
+          key: { type: "string", description: "The Jira issue key, e.g. PROJ-123." },
+          site: { type: "string", description: "Optional site host to use when several are connected." },
+        },
+        required: ["key"],
+        additionalProperties: false,
+      },
+    },
+    requiresApproval: false,
+    awaitsUser: true,
+    execute: async (args, _preview, signal) => {
+      const k = requireJiraKey(args);
+      try {
+        const { client } = resolveClient(deps, String(args.site ?? ""));
+        const [status, transitions] = await Promise.all([getIssueStatus(client, k, signal), getTransitions(client, k, signal)]);
+        if (!transitions.length) return `No status move available from ${status || "the current status"} for ${k}.`;
+        const outcome = await deps.interaction.ask(
+          questionPrompt("jira_status", `Move to status ${k} (currently ${status})?`, moveStatusOptions(transitions)),
+          { runId: deps.runId, roleId: deps.roleId }, signal,
+        );
+        if (outcome.kind === "withdrawn") return NOT_ANSWERED_CANCELLED;
+        if (outcome.value === LEAVE_AS_IS) return `${k} left as is (currently ${status}); no transition performed.`;
+        const t = transitions.find((x) => x.toStatus === outcome.value);
+        return `Transition ready: use jira_transition with key ${k}, transitionId ${t?.id ?? ""} (→ ${outcome.value}).`;
+      } catch (e) {
+        throw new Error(formatAtlassianError(e));
       }
     },
   };

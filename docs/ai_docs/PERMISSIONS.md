@@ -27,6 +27,7 @@ Some tools mark their preview with `external: { group }` (currently the Atlassia
 - **The per-call category is per-object** (`ATLASSIAN:<KEY>` for Jira, `ATLASSIAN:PAGE:<id>` for Confluence pages, like `MCP:<server>`): a "this chat" grant covers one object only; another issue or page still prompts. `jira_create_issue` has no key before the write, so it uses the bare `ATLASSIAN` category — a chat grant for one issue does not cover creating a new one.
 - **"Always" is conversation-scoped, not project-scoped.** It records a grant on the `external.group` in a per-session grant set (memory only, dropped when the session is cleared) — so it covers every Atlassian write for the rest of *that* conversation, and never leaks into `Permissions.session` or another conversation. In child/task gates (no conversation set) "Always" degrades to a run grant so it cannot outlive the run.
 - Non-external previews are unchanged (bypass and project "Always" still apply).
+- `jira_move_status` (ASD-5) is **not** in this list: it is a read + a user question (`PromptTopic 'jira_status'`), with no external write and no approval gate — it only returns the transitionId that the user then approves through the gated `jira_transition`.
 
 ## Effective rule
 
