@@ -170,6 +170,36 @@ describe("webview chat", () => {
     expect(screen.getAllByText("cancelled").length).toBeGreaterThan(0);
   });
 
+  it("drops a stale failed task row when the run finishes green (retry passed)", () => {
+    const { bridge } = mk();
+    act(() => {
+      bridge.inbound(ev("run.started", { title: "x" }));
+      bridge.inbound(ev("task.created", { taskId: "t1", roleId: "reviewer", title: "review a" }));
+      bridge.inbound(ev("task.started", { taskId: "t1", roleId: "reviewer" }));
+      bridge.inbound(ev("task.failed", { taskId: "t1", roleId: "reviewer", error: "policy refused" }));
+      bridge.inbound(ev("task.created", { taskId: "t2", roleId: "reviewer", title: "review a" }));
+      bridge.inbound(ev("task.started", { taskId: "t2", roleId: "reviewer" }));
+      bridge.inbound(ev("task.done", { taskId: "t2", roleId: "reviewer", summary: "ok" }));
+      bridge.inbound(ev("run.finished", { status: "done" }));
+    });
+    expect(screen.queryByText("failed")).toBeNull();
+    expect(screen.getByText("done")).toBeTruthy();
+    expect(screen.getAllByText("review a")).toHaveLength(1);
+  });
+
+  it("keeps failed task rows when the run itself fails", () => {
+    const { bridge } = mk();
+    act(() => {
+      bridge.inbound(ev("run.started", { title: "x" }));
+      bridge.inbound(ev("task.created", { taskId: "t1", roleId: "reviewer", title: "review a" }));
+      bridge.inbound(ev("task.started", { taskId: "t1", roleId: "reviewer" }));
+      bridge.inbound(ev("task.failed", { taskId: "t1", roleId: "reviewer", error: "policy refused" }));
+      bridge.inbound(ev("run.finished", { status: "failed", error: "gave up" }));
+    });
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.getByText("policy refused")).toBeTruthy();
+  });
+
   it("lists running tasks with role, agent and a ticking timer, and hides finished ones", () => {
     vi.useFakeTimers();
     try {

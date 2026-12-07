@@ -195,11 +195,16 @@ export class StoreHandlers {
   private onRunFinished(ev: Extract<RunEvent, { kind: "run.finished" }>): void {
     const items = finishedItems(this.state.items, ev, () => this.host.nextItemSeq());
     this.pendingTools.clear();
-    const tasks = this.state.tasks.map((t) =>
-      t.status === "pending" || t.status === "running"
-        ? { ...t, status: "failed" as const, summary: t.summary ?? (ev.status === "cancelled" ? "cancelled" : "run ended") }
-        : t,
-    );
+    // A green run supersedes earlier per-task failures: drop the stale "failed" rows (a retry that
+    // passed leaves no task event to supersede the old row). A failed/cancelled run keeps settling
+    // pending/running rows to failed, as before.
+    const tasks = ev.status === "done"
+      ? this.state.tasks.filter((t) => t.status !== "failed")
+      : this.state.tasks.map((t) =>
+        t.status === "pending" || t.status === "running"
+          ? { ...t, status: "failed" as const, summary: t.summary ?? (ev.status === "cancelled" ? "cancelled" : "run ended") }
+          : t,
+      );
     this.patch({ items, tasks, busyRunId: undefined, lastRunId: ev.runId });
   }
 }
