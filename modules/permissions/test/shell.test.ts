@@ -28,9 +28,18 @@ describe("splitShellPrograms characterization", () => {
   });
 
   it("characterizes quoted assignment values", () => {
-    expect(splitShellPrograms('FOO="a b" ls')).toEqual(["b"]);
+    expect(splitShellPrograms('FOO="a b" ls')).toEqual(["ls"]);
+    expect(splitShellPrograms("FOO='a b' ls")).toEqual(["ls"]);
+    expect(splitShellPrograms('A=1 B="x y" ls')).toEqual(["ls"]);
+    expect(splitShellPrograms("FOO=a\\ b ls")).toEqual(["ls"]);
     expect(splitShellPrograms("path=/x ls")).toEqual(["ls"]);
     expect(splitShellPrograms("A=1; B=2")).toBeNull();
+  });
+
+  it("an env-assignment value that hides a word cannot mask the real program", () => {
+    expect(splitShellPrograms('FOO="a ls" rm -rf x')).toEqual(["rm"]);
+    // an unbalanced quote is rejected by the segment scan before program extraction
+    expect(splitShellPrograms('FOO="a ls rm -rf x')).toBeNull();
   });
 
   it("rejects on basename, case and extension of dangerous programs", () => {

@@ -49,6 +49,21 @@ describe("categoryOf edge cases", () => {
   });
 });
 
+describe("Grants.isGranted program grants", () => {
+  const cmd2 = (c: string): ToolPreview => ({ kind: "command", command: c, cwd: "/w" });
+
+  it("a quoted env-assignment value cannot hide an ungranted program from the auto-approve", () => {
+    const g = new Grants();
+    g.record("chat", "COMMANDS", cmd2("ls"));
+    // the old scanner parsed `rm` out of the env value and saw ["ls"] — the rm was never checked
+    expect(g.isGranted("COMMANDS", cmd2('FOO="a ls" rm -rf x'))).toBe(false);
+    expect(g.isGranted("COMMANDS", cmd2("FOO='a rm' rm -rf x"))).toBe(false);
+    expect(g.isGranted("COMMANDS", cmd2("FOO=a\\ ls ls"))).toBe(true); // escape inside the value, only ls runs
+    g.record("chat", "COMMANDS", cmd2("rm x"));
+    expect(g.isGranted("COMMANDS", cmd2('FOO="a ls" rm -rf x'))).toBe(true);
+  });
+});
+
 describe("Grants.revoke", () => {
   it("revokes per scope and per category", () => {
     const g = new Grants();

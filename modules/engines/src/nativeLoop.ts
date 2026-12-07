@@ -88,35 +88,14 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
       return;
     }
     reads.turn = n;
-    if (await turn.beforeModelTurn?.({ measured })) measured = undefined;
-    const salvage = budgetTurn(turn, n);
-    const sentLen = turn.transcript.length;
-    const out = yield* modelTurn(turn, policy, salvage);
-    if (!out) return;
-    measured = measuredOf(out, sentLen);
-    if (salvage) {
-      dropCalls(turn);
-      break;
-    }
-    if (!out.calls.length) {
-      const outcome = noCallsOutcome(turn, out.content, fakeRetries);
-      yield outcome.event;
-      if (!outcome.retry) {
-        if (outcome.calls) {
-          yield* runBatches(turn, outcome.calls, g);
-          const stop = postBatchStop(turn, g);
-          if (stop) {
-            yield stop;
-            return;
-          }
-          continue;
-        }
-        return;
-      }
+    const next = yield* modelStep({ turn, g, measured, fakeRetries, n }, policy);
+    if (next === "salvage") break;
+    if (next === "stop") return; // the model turn ended the run silently (no output, no retryable call)
+    if (next === "retry") {
       fakeRetries++;
       continue;
     }
-    yield* runBatches(turn, out.calls, g);
+    measured = next.measured;
     const stop = postBatchStop(turn, g);
     if (stop) {
       yield stop;
@@ -124,6 +103,43 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
     }
   }
   yield { kind: "finished", reason: "turn_limit" };
+}
+
+/** Per-iteration state `run` threads through `modelStep` (measured is updated in place). */
+interface StepCtx {
+  turn: EngineTurn;
+  g: Guards;
+  measured: { tokens: number; len: number } | undefined;
+  fakeRetries: number;
+  n: number;
+}
+
+/** One loop iteration: the model turn, the no-calls salvage/retry outcome, and one batch of tool calls. */
+async function* modelStep(
+  ctx: StepCtx,
+  policy: ReasoningPolicy,
+): AsyncGenerator<EngineEvent, "retry" | "salvage" | "stop" | { measured: { tokens: number; len: number } | undefined }> {
+  const { turn, g, n } = ctx;
+  if (await turn.beforeModelTurn?.({ measured: ctx.measured })) ctx.measured = undefined;
+  const salvage = budgetTurn(turn, n);
+  const sentLen = turn.transcript.length;
+  const out = yield* modelTurn(turn, policy, salvage);
+  if (!out) return "stop";
+  ctx.measured = measuredOf(out, sentLen);
+  if (salvage) {
+    dropCalls(turn);
+    return "salvage";
+  }
+  let calls: ToolCall[] = out.calls;
+  if (!calls.length) {
+    const outcome = noCallsOutcome(turn, out.content, ctx.fakeRetries);
+    yield outcome.event;
+    if (outcome.retry) return "retry";
+    if (!outcome.calls) return "stop";
+    calls = outcome.calls;
+  }
+  yield* runBatches(turn, calls, g);
+  return { measured: ctx.measured };
 }
 
 /** Re-prompts allowed when the model emits a tool call as plain text; the next one ends the run `error`. */

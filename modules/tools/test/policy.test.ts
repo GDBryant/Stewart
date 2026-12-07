@@ -104,6 +104,9 @@ describe("checkReadOnlyCommand", () => {
     "git --no-pager log --oneline",
     "git -C /repo --no-pager show",
     "cd a && wc -l src/*.ts | sort -n",
+    'FOO="a b" grep -n x src',
+    "FOO='a b' grep -n x src",
+    'FOO="a grep" grep -n x src',
   ];
   it.each(allowed)("allows %s", (command) => {
     expect(() => checkReadOnlyCommand(command, "investigator")).not.toThrow();
@@ -146,6 +149,9 @@ describe("checkReadOnlyCommand", () => {
     "echo ' ; cd ' ; rm -rf y ; echo ' ; cd '",
     'echo " ; cd " ; rm -rf y ; echo " ; cd "',
     "echo ' | sed -n 1p a' ; rm -rf y ; echo ' | sed -n 1p b'",
+    'FOO="a rm" rm -rf x',
+    "FOO='a rm' rm -rf x",
+    "FOO=a\\ rm rm -rf x",
     "sed -i 's/a/b/' f",
     "sed -n '1,5p;w out' f",
     "sed -n '1p' -i f",

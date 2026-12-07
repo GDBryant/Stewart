@@ -4,6 +4,7 @@ import type { AgentDef } from "@stewart/config";
 import { collect, type ChatMessage, type ToolCall } from "@stewart/kernel";
 import { ToolRegistry, type Tool } from "@stewart/tools";
 import { nativeLoop, type EngineTurn } from "../src/api.js";
+import { capOutput, TRUNCATED_MARK } from "../src/outputCap.js";
 import { digestOf, ReadGuard } from "../src/readGuard.js";
 
 const read = (id: string, path: string, extra: Record<string, unknown> = {}): ToolCall => ({ id, name: "ReadFile", arguments: { path, ...extra } });
@@ -36,6 +37,21 @@ describe("ReadGuard", () => {
     g2.check(read("r1", "a.kt"), file, []);
     const stub = toolMsg("r1", "1: package a\n[Stewart: tool result truncated, 900 chars omitted; the full result is archived — re-read only if needed]\n3: // end");
     expect(g2.check(read("r2", "a.kt"), file, [stub])).toBeUndefined();
+  });
+
+  it("re-reads in full when the earlier result was capped by outputCap (regression: shared trim marker)", () => {
+    // raw result big enough for capOutput to trim it, with the transcript holding capOutput's real output
+    const raw = Array.from({ length: 300 }, (_v, i) => `${i + 1}: ${"x".repeat(60)}`).join("\n");
+    const capped = capOutput(raw, 10_000, "ReadFile");
+    expect(capped).not.toBe(raw); // sanity: the cap actually trimmed
+    expect(capped).toContain(TRUNCATED_MARK); // the emitter uses the shared marker readGuard matches on
+    const g = new ReadGuard();
+    g.check(read("r1", "big.kt"), raw, []);
+    expect(g.check(read("r2", "big.kt"), raw, [toolMsg("r1", capped)])).toBeUndefined(); // not "already read"
+    const g2 = new ReadGuard();
+    g2.check(read("r1", "big.kt"), raw, []);
+    const cappedOther = capOutput(raw, 10_000, "Search");
+    expect(g2.check(read("r2", "big.kt"), raw, [toolMsg("r1", cappedOther)])).toBeUndefined();
   });
 
   it("a different path or line range is a different read", () => {

@@ -93,21 +93,24 @@ function pageBodyText(body: Record<string, unknown>): string | null {
   return typeof value === "string" ? storageToText(value) : null;
 }
 
-export async function getPage(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<ConfluencePage> {
-  const r = await client.getJson<Record<string, unknown>>(`/wiki/rest/api/content/${enc(pageId)}?expand=space,version,body.storage`, signal);
+/** v1 content response → ConfluencePage (private: the single-entry api.ts rule keeps mapping inside the adapter). */
+function mapPage(r: Record<string, unknown>, baseUrl: string): ConfluencePage {
   const links = (r["_links"] ?? {}) as Record<string, unknown>;
-  const webui = str(links["webui"]);
-  const title = str(r["title"]) ?? "";
   const space = (r["space"] ?? {}) as Record<string, unknown>;
   const version = (r["version"] ?? {}) as Record<string, unknown>;
   return {
     id: String(r["id"] ?? ""),
-    title,
+    title: str(r["title"]) ?? "",
     spaceKey: str(space["key"]),
     body: pageBodyText((r["body"] ?? {}) as Record<string, unknown>),
     version: typeof version["number"] === "number" ? (version["number"] as number) : undefined,
-    url: `https://${client.baseUrl.replace("https://", "")}/wiki${webui ?? ""}`,
+    url: `https://${baseUrl.replace("https://", "")}/wiki${str(links["webui"]) ?? ""}`,
   };
+}
+
+export async function getPage(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<ConfluencePage> {
+  const r = await client.getJson<Record<string, unknown>>(`/wiki/rest/api/content/${enc(pageId)}?expand=space,version,body.storage`, signal);
+  return mapPage(r, client.baseUrl);
 }
 
 /** GET /wiki/rest/api/search (v1 CQL); keeps `content.type === "page"`, surfaces `totalSize`. */

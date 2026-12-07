@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { ChatMessage, ToolCall } from "@stewart/kernel";
+import { TRUNCATED_MARK } from "./outputCap.js";
 
-const TRIM_MARK = "[Stewart: tool result truncated";
+/** A trimmed result (either cap form, or the session's compact stub, which also contains the marker). */
+const TRIM_MARK = TRUNCATED_MARK;
 const READ_TOOLS = new Set(["ReadFile", "Read"]);
 
 interface Prior {

@@ -13,16 +13,20 @@ export function bounded(signal: AbortSignal, timeoutMs: number): { signal: Abort
   const stop = new Promise<Stop>((res) => {
     settle = res;
   });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const onAbort = () => {
+    clearTimeout(timer); // self-cleaning: an aborted bounded() keeps no pending timer
     ctrl.abort(signal.reason);
     settle("aborted");
   };
   if (signal.aborted) onAbort();
-  else signal.addEventListener("abort", onAbort, { once: true });
-  const timer = setTimeout(() => {
-    ctrl.abort(Object.assign(new Error("probe timed out"), { name: "AbortError" }));
-    settle("timeout");
-  }, timeoutMs);
+  else {
+    signal.addEventListener("abort", onAbort, { once: true });
+    timer = setTimeout(() => {
+      ctrl.abort(Object.assign(new Error("probe timed out"), { name: "AbortError" }));
+      settle("timeout");
+    }, timeoutMs);
+  }
   return {
     signal: ctrl.signal,
     stop,

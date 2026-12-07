@@ -109,7 +109,7 @@ export function splitShellPrograms(command: string): string[] | null {
     let wi = 0;
     while (wi < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[wi])) {
       if (DANGEROUS_VARS.has(words[wi].split("=")[0])) return null;
-      wi++;
+      wi = assignmentValueEnd(words, wi) + 1;
     }
     if (wi >= words.length) continue;
     const word = words[wi].replace(/^["']|["']$/g, "");
@@ -125,3 +125,35 @@ const DANGEROUS_VARS = new Set([
   "CDPATH", "SHELLOPTS", "GLOBIGNORE", "PYTHONPATH", "PYTHONSTARTUP", "NODE_OPTIONS",
   "PERL5OPT", "RUBYOPT",
 ]);
+
+/** Quote/escape state after `word`, given the state before it. */
+function valueState(word: string, open: string): { open: string; escaped: boolean } {
+  let escaped = false;
+  for (const c of word) {
+    if (escaped) escaped = false;
+    else if (c === "\\") escaped = true;
+    else if (open === "") {
+      if (c === '"' || c === "'") open = c;
+    } else if (c === open) {
+      open = "";
+    }
+  }
+  return { open, escaped };
+}
+
+/**
+ * Quoted or backslash-escaped env-assignment values can cross whitespace: FOO="a ls" rm -rf x
+ * launches rm, not ls. Returns the last word index consumed by the assignment at `start`
+ * (`start` when its value is self-contained).
+ */
+function assignmentValueEnd(words: string[], start: number): number {
+  let open = "";
+  let end = start;
+  while (end < words.length) {
+    const st = valueState(words[end], open);
+    open = st.open;
+    if (open === "" && !st.escaped) return end;
+    end++;
+  }
+  return end; // still unbalanced at the end of the segment
+}
