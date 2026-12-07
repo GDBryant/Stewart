@@ -146,12 +146,12 @@ function renderSearch(rows: JiraSearchRow[], next?: string): string {
   return lines.join("\n");
 }
 
-interface PageView { id: string; title: string; spaceKey?: string; url: string; body: string | null; children?: { id: string; title: string; url: string }[] }
+interface PageView { id: string; title: string; spaceKey?: string; version?: number; url: string; body: string | null; children?: { id: string; title: string; url: string }[] }
 
 function renderPage(p: PageView): string {
   const lines: string[] = [];
   lines.push(`${p.id}: ${p.title}`);
-  if (p.spaceKey) lines.push(`Space: ${p.spaceKey}`);
+  if (p.spaceKey) lines.push(`Space: ${p.spaceKey}${p.version !== undefined ? ` (version ${p.version})` : ""}`);
   lines.push(`URL: ${p.url}`);
   if (p.children?.length) {
     lines.push("", `Children (${p.children.length}):`);
