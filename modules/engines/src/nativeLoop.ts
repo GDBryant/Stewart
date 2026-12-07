@@ -1,4 +1,5 @@
 import type { ToolCall } from "@stewart/kernel";
+import { parseToolCalls } from "@stewart/toolcall-format";
 import { ToolRegistry } from "@stewart/tools";
 import type { Engine, EngineEvent, EngineTurn } from "./types.js";
 import { ReadGuard } from "./readGuard.js";
@@ -20,14 +21,51 @@ function mergeHostTools(raw: EngineTurn): EngineTurn {
   return raw.hostTools ? { ...raw, tools: new ToolRegistry([...raw.tools.tools, ...raw.hostTools.tools]) } : raw;
 }
 
-function noCallsOutcome(turn: EngineTurn, content: string, fakeRetries: number): { retry: boolean; event: EngineEvent } {
+function schemaOf(turn: EngineTurn): Record<string, Record<string, unknown>> {
+  return Object.fromEntries(turn.tools.specs.map((s) => [s.name, s.parameters]));
+}
+
+/** A no-calls reply that parses to executable calls is patched onto the assistant transcript and executed. */
+function tryTextCalls(turn: EngineTurn, content: string): ToolCall[] | undefined {
+  if (!content.trim()) return undefined;
+  const res = parseToolCalls(content, schemaOf(turn));
+  if (!res.calls.length) return undefined;
+  const msg = turn.transcript[turn.transcript.length - 1];
+  if (msg?.role === "assistant") {
+    msg.content = res.clean || content;
+    msg.toolCalls = res.calls;
+  }
+  return res.calls;
+}
+
+interface NoCalls {
+  event: EngineEvent;
+  retry: boolean;
+  /** Translated text calls to execute this turn (when the reply was a well-formed call written as text). */
+  calls?: ToolCall[];
+}
+
+function noCallsOutcome(turn: EngineTurn, content: string, fakeRetries: number): NoCalls {
+  const res = tryTextCalls(turn, content);
+  if (res) return { retry: false, calls: res, event: { kind: "diag", tag: "text_tool_call", detail: res.map((c) => c.name).join(", ") } };
   const hit = findFakeCall(content, turn.tools.specs.map((s) => s.name));
   if (!hit) return { retry: false, event: { kind: "finished", reason: "stop" } };
+  const errors = tryTextCallsErrors(turn, content);
+  const tc = errors.map((e) => e.code).join(",");
   if (fakeRetries < MAX_FAKE_RETRIES) {
     turn.transcript.push({ role: "user", content: FAKE_CALL_NUDGE });
-    return { retry: true, event: { kind: "diag", tag: "fake_tool_call", detail: `${hit.name} ${content.length}` } };
+    return { retry: true, event: { kind: "diag", tag: "fake_tool_call", detail: `${hit.name} ${content.length}${tc ? `; ${tc}` : ""}` } };
   }
   return { retry: false, event: { kind: "finished", reason: "error", error: `model emitted a tool call as text ${MAX_FAKE_RETRIES + 1} times; not executed` } };
+}
+
+function tryTextCallsErrors(turn: EngineTurn, content: string): { code: string }[] {
+  if (!content.trim()) return [];
+  try {
+    return parseToolCalls(content, schemaOf(turn)).errors;
+  } catch {
+    return [];
+  }
 }
 
 function postBatchStop(turn: EngineTurn, g: Guards): EngineEvent | undefined {
@@ -63,7 +101,18 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
     if (!out.calls.length) {
       const outcome = noCallsOutcome(turn, out.content, fakeRetries);
       yield outcome.event;
-      if (!outcome.retry) return;
+      if (!outcome.retry) {
+        if (outcome.calls) {
+          yield* runBatches(turn, outcome.calls, g);
+          const stop = postBatchStop(turn, g);
+          if (stop) {
+            yield stop;
+            return;
+          }
+          continue;
+        }
+        return;
+      }
       fakeRetries++;
       continue;
     }

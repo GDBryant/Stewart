@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ManagedChannel, type ChannelAdapter, type ChatEvent } from "@stewart/channels";
 import type { AgentDef } from "@stewart/config";
 import { collect } from "@stewart/kernel";
+import type { Tool } from "@stewart/tools";
 import { ToolRegistry } from "@stewart/tools";
 import { nativeLoop, type EngineEvent, type EngineTurn } from "../src/api.js";
 import { findFakeCall } from "../src/fakeCall.js";
@@ -143,5 +144,102 @@ describe("native-loop fake-call re-prompt", () => {
     expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
     expect(evs.some((e) => e.kind === "diag")).toBe(false);
     expect(t.transcript.map((m) => m.role)).toEqual(["user", "assistant"]);
+  });
+});
+
+const terminalTool: Tool = {
+  spec: { name: "RunTerminal", description: "run", parameters: { type: "object", properties: { command: { type: "string" }, cwd: { type: "string" } }, required: ["command"], additionalProperties: false } },
+  requiresApproval: false,
+  execute: async (args) => `ran:${String(args.command)}`,
+};
+
+const readFileTool: Tool = {
+  spec: { name: "ReadFile", description: "read", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false } },
+  requiresApproval: false,
+  execute: async (args) => `read:${String(args.path)}`,
+};
+
+describe("native-loop text-call recovery (ASD-6)", () => {
+  // 1. The incident shape, but well-formed: a bare-JSON call in the body executes.
+  it("executes a bare-JSON call written as text and finishes stop", async () => {
+    const body = '{"name":"RunTerminal","arguments":{"command":"ls"}}';
+    const ch = fakeChannel([
+      [text(body), done],
+      [text("done"), done],
+    ]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([terminalTool]), maxTurns: 5 });
+    const evs = await collect(nativeLoop.run(t));
+    const diag = evs.find((e) => e.kind === "diag");
+    expect(diag).toMatchObject({ kind: "diag", tag: "text_tool_call", detail: "RunTerminal" });
+    const req = evs.find((e) => e.kind === "tool.request");
+    expect(req).toMatchObject({ kind: "tool.request", tool: "RunTerminal", args: { command: "ls" } });
+    const outcome = evs.find((e) => e.kind === "tool.outcome");
+    expect(outcome).toMatchObject({ ok: true, summary: "ran:ls" });
+    expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
+    const assistant = t.transcript.find((m) => m.role === "assistant" && m.toolCalls);
+    expect(assistant?.toolCalls).toHaveLength(1);
+    expect(assistant?.toolCalls?.[0]).toMatchObject({ name: "RunTerminal", arguments: { command: "ls" } });
+  });
+
+  // 2. A tagged call is extracted, the surrounding prose kept in the transcript.
+  it("executes a tagged call and keeps the surrounding prose", async () => {
+    const T = "tool" + "_call";
+    const body = `I will read it now <${T}>'{"name":"ReadFile","arguments":{"path":"a.ts"}}'</${T}>`;
+    const ch = fakeChannel([
+      [text(body), done],
+      [text("done"), done],
+    ]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([readFileTool]), maxTurns: 5 });
+    const evs = await collect(nativeLoop.run(t));
+    expect(evs.find((e) => e.kind === "tool.outcome")).toMatchObject({ ok: true, summary: "read:a.ts" });
+    const assistant = t.transcript.find((m) => m.role === "assistant" && m.toolCalls);
+    expect(assistant?.content).toBe("I will read it now");
+    expect(assistant?.toolCalls?.[0]).toMatchObject({ name: "ReadFile", arguments: { path: "a.ts" } });
+    expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
+  });
+
+  // 3. A fenced JSON call executes.
+  it("executes a fenced JSON call", async () => {
+    const body = "```json\n{\"name\":\"RunTerminal\",\"arguments\":{\"command\":\"pwd\"}}\n```";
+    const ch = fakeChannel([
+      [text(body), done],
+      [text("done"), done],
+    ]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([terminalTool]), maxTurns: 5 });
+    const evs = await collect(nativeLoop.run(t));
+    expect(evs.find((e) => e.kind === "diag")).toMatchObject({ tag: "text_tool_call", detail: "RunTerminal" });
+    expect(evs.find((e) => e.kind === "tool.outcome")).toMatchObject({ ok: true, summary: "ran:pwd" });
+    expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
+  });
+
+  // 4. Untranslatable garbage (known name, broken args) never executes: nudge, then stop.
+  it("nudges on untranslatable garbage without executing", async () => {
+    const ch = fakeChannel([
+      [text('ReadFile {"path":}'), done],
+      [text("All good."), done],
+    ]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([readFileTool]), maxTurns: 5 });
+    const evs = await collect(nativeLoop.run(t));
+    expect(evs.some((e) => e.kind === "tool.request")).toBe(false);
+    const diag = evs.find((e) => e.kind === "diag");
+    expect(diag).toMatchObject({ tag: "fake_tool_call" });
+    expect(t.transcript.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
+  });
+
+  // 5. A tagged block with broken args reports the TC-* reason in the nudge diag.
+  it("includes TC-* reasons in the nudge diag for a broken tagged block", async () => {
+    const T = "tool" + "_call";
+    const ch = fakeChannel([
+      [text(`<${T}>ReadFile {"path":}</${T}>`), done],
+      [text("All good."), done],
+    ]);
+    const t = turn({ channel: ch, tools: new ToolRegistry([readFileTool]), maxTurns: 5 });
+    const evs = await collect(nativeLoop.run(t));
+    const diag = evs.find((e) => e.kind === "diag");
+    expect(diag).toMatchObject({ tag: "fake_tool_call" });
+    expect((diag as { detail: string }).detail).toContain("TC-");
+    expect(evs.some((e) => e.kind === "tool.request")).toBe(false);
+    expect(last(evs)).toEqual({ kind: "finished", reason: "stop" });
   });
 });

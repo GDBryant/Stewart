@@ -2,6 +2,7 @@
   "kernel": 0,
   "config": 2,
   "catalog": 1,
+  "toolcall-format": 1,
   "diagnostics": 1,
   "models": 2,
   "interaction": 2,

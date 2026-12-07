@@ -237,6 +237,9 @@ importers:
       '@stewart/permissions':
         specifier: workspace:*
         version: link:../permissions
+      '@stewart/toolcall-format':
+        specifier: workspace:*
+        version: link:../toolcall-format
       '@stewart/tools':
         specifier: workspace:*
         version: link:../tools
@@ -510,6 +513,25 @@ importers:
         version: 3.2.4(@types/node@22.19.0)(jsdom@27.0.1)(yaml@2.8.1)
 
   modules/tasks:
+    dependencies:
+      '@stewart/kernel':
+        specifier: workspace:*
+        version: link:../kernel
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.0
+        version: 22.19.0
+      '@vitest/coverage-v8':
+        specifier: 3.2.4
+        version: 3.2.4(vitest@3.2.4(@types/node@22.19.0)(jsdom@27.0.1)(yaml@2.8.1))
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.4
+        version: 3.2.4(@types/node@22.19.0)(jsdom@27.0.1)(yaml@2.8.1)
+
+  modules/toolcall-format:
     dependencies:
       '@stewart/kernel':
         specifier: workspace:*

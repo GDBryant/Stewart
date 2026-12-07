@@ -28,6 +28,7 @@
     "@stewart/config": "workspace:*",
     "@stewart/kernel": "workspace:*",
     "@stewart/permissions": "workspace:*",
+    "@stewart/toolcall-format": "workspace:*",
     "@stewart/tools": "workspace:*"
   }
 }
