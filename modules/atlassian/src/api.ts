@@ -34,14 +34,17 @@ export {
   getComments,
   getIssue,
   getIssueDescription,
+  getProjectMeta,
   getTransitions,
   myself,
   requireJql,
+  resolvedCreateIssueType,
   searchIssues,
   transitionIssue,
   updateIssueDescription,
   type CreateIssueReq,
   type IssueDescription,
+  type JiraProjectMeta,
 } from "./jira.js";
 export {
   AtlassianCredentials,

@@ -123,6 +123,34 @@ export async function addComment(client: AtlassianClient, key: string, text: str
   return { id: String(r.id ?? "") };
 }
 
+/** Result of GET /rest/api/3/issue/createmeta/{project}?expand=projects.issuetypes.fields — the create preflight (M7). */
+export interface JiraProjectMeta {
+  key: string;
+  /** Issue-type names available for create on this project (in server order). */
+  issueTypes: string[];
+  /** Fields the create endpoint declares `required` for the given (or first) issue type. */
+  requiredFields: string[];
+}
+
+/** GET the create schema for a project; `issuetype` filters to that type (matched case-insensitively).
+ *  A 404 (project absent or no create permission) surfaces as NotFound. */
+export async function getProjectMeta(client: AtlassianClient, projectKey: string, signal?: AbortSignal, issuetype?: string): Promise<JiraProjectMeta> {
+  const k = projectKey.trim().toUpperCase();
+  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/createmeta/${enc(k)}?expand=projects.issuetypes.fields`, signal);
+  const projects = raw["projects"] as Array<Record<string, unknown>> | undefined;
+  const itList = (projects?.[0]?.["issueTypes"] as Array<Record<string, unknown>> | undefined) ?? [];
+  const types = itList.filter((t) => t["id"] !== null);
+  const first = types[0];
+  const wanted = issuetype?.trim() || (first ? str(first["name"]) : undefined);
+  const chosen = wanted ? types.find((t) => str(t["name"])?.toLowerCase() === wanted.toLowerCase()) : undefined;
+  const fieldList = (chosen?.["fields"] ?? {}) as Record<string, Array<Record<string, unknown>>>;
+  return {
+    key: k,
+    issueTypes: types.map((t) => String(t["name"] ?? "")),
+    requiredFields: Object.values(fieldList).flat().filter((f) => f?.required === true).map((f) => String(f?.name ?? "")),
+  };
+}
+
 export interface CreateIssueReq {
   project: string;
   summary: string;
@@ -134,6 +162,23 @@ export interface CreateIssueReq {
 }
 
 /** POST /rest/api/3/issue → 201 { id, key, self }. A write: never idempotent (no 5xx retry, D12). */
+/** Preflight (M7): fetch the project's create schema and fix the issue type before the POST — a valid
+ *  server-declared type is used as-is, an absent one defaults to the project's first, and an invalid
+ *  one throws an actionable error listing the valid types (no POST happens for that). */
+export async function resolvedCreateIssueType(client: AtlassianClient, projectKey: string, issuetype: string | undefined, signal?: AbortSignal): Promise<string> {
+  const meta = await getProjectMeta(client, projectKey, signal, issuetype);
+  if (!meta.issueTypes.length) {
+    throw new AtlassianError("Upstream", `project ${meta.key} exposes no creatable issue types; check the project key before retrying`, { status: 404 });
+  }
+  const wanted = issuetype?.trim();
+  if (!wanted) return meta.issueTypes[0]!;
+  const found = meta.issueTypes.find((n) => n.toLowerCase() === wanted.toLowerCase());
+  if (!found) {
+    throw new AtlassianError("Upstream", `issuetype '${wanted}' is not available for project ${meta.key}. Valid types: ${meta.issueTypes.join(", ")}.`, { status: 400 });
+  }
+  return found;
+}
+
 export async function createIssue(client: AtlassianClient, req: CreateIssueReq, signal?: AbortSignal): Promise<{ id: string; key: string; url: string }> {
   const fields: Record<string, unknown> = {
     project: { key: req.project.trim() },

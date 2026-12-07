@@ -39,7 +39,9 @@ export function formatAtlassianError(e: unknown): string {
     if (e.code === "RateLimited") return `Atlassian rate limited; retry after ${e.opts?.retryAfterSec ?? "?"}s.`;
     if (e.code === "Upstream") return `Atlassian request failed${e.opts?.status ? ` (HTTP ${e.opts.status})` : ""}: ${e.message}`;
     if (e.code === "Network") return `Could not reach Atlassian: ${e.message}`;
-    return ATLAS_ERROR_TEXT[e.code] ?? e.message;
+    const base = ATLAS_ERROR_TEXT[e.code] ?? e.message;
+    const detail = e.opts?.detail ?? "";
+    return detail ? `${base} — ${detail}` : base;
   }
   return errorMessage(e);
 }

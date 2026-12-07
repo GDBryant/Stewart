@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { streamOf, type Fetcher, type FetchResponse } from "@stewart/kernel";
-import { AtlassianClient, addComment, getComments, getIssue, getTransitions, myself, requireJql, searchIssues, textToAdf, transitionIssue } from "../src/api.js";
+import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getTransitions, myself, requireJql, resolvedCreateIssueType, searchIssues, textToAdf, transitionIssue } from "../src/api.js";
 
 const SITE = "https://example.atlassian.net";
 const fx = (n: string) => readFileSync(resolve(import.meta.dirname, `fixtures/${n}`), "utf8");
@@ -212,6 +212,55 @@ describe("getComments (with content)", () => {
     const routes: Record<string, string> = { [`${SITE}/rest/api/3/issue/BBO-99/comment?orderBy=-created&maxResults=1`]: body };
     const c = client(route(routes));
     await expect(getComments(c, "BBO-99", 1)).resolves.toEqual([{ id: "2", author: "unknown", created: "", body: "" }]);
+  });
+});
+
+describe("resolvedCreateIssueType", () => {
+  const META_URL = `${SITE}/rest/api/3/issue/createmeta/ASD?expand=projects.issuetypes.fields`;
+  const META = {
+    projects: [{
+      id: 10000, key: "ASD", name: "Example",
+      issueTypes: [
+        { id: 10002, name: "Task", subTask: false, idStatus: "available", fields: {} },
+        { id: 10001, name: "Story", subTask: false, idStatus: "available", fields: {} },
+      ],
+    }],
+  };
+
+  it("keeps a valid issuetype as the server spells it", async () => {
+    const c = client(route({ [META_URL]: JSON.stringify(META) }));
+    await expect(resolvedCreateIssueType(c, "ASD", "story")).resolves.toBe("Story");
+  });
+
+  it("defaults to the first type when none is given", async () => {
+    const c = client(route({ [META_URL]: JSON.stringify(META) }));
+    await expect(resolvedCreateIssueType(c, "ASD", undefined)).resolves.toBe("Task");
+  });
+
+  it("rejects an unknown issuetype before any create, listing the valid ones", async () => {
+    const calls: { url: string }[] = [];
+    const c = client(route({ [META_URL]: JSON.stringify(META) }, calls));
+    const e = await resolvedCreateIssueType(c, "ASD", "Bug").catch((x) => x);
+    expect(e).toBeInstanceOf(Error);
+    expect(String(e.message)).toContain("issuetype 'Bug' is not available for project ASD");
+    expect(String(e.message)).toContain("Task, Story");
+    expect(calls.map((x) => x.url)).toEqual([META_URL]);
+  });
+
+  it("refuses a project with no creatable types", async () => {
+    const noTypes = { projects: [{ id: 1, key: "ASD", name: "E", issueTypes: [] }] };
+    const c = client(route({ [META_URL]: JSON.stringify(noTypes) }));
+    const e = await resolvedCreateIssueType(c, "ASD").catch((x) => x);
+    expect(String(e.message)).toContain("no creatable issue types");
+  });
+
+  it("carries the server 404 errorMessages in opts.detail when createmeta is unreadable", async () => {
+    const c = client(route({ [META_URL]: "__404__" }));
+    const e = await resolvedCreateIssueType(c, "ASD").catch((x) => x);
+    expect(e).toBeInstanceOf(AtlassianError);
+    expect(e.code).toBe("NotFound");
+    expect(e.opts?.detail).toBeTruthy();
+    expect(String(e.opts?.detail)).toMatch(/permission|exist/i);
   });
 });
 

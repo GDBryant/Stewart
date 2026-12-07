@@ -3,10 +3,10 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, updateIssueDescription } from "./jira.js";
+import { getIssue, searchIssues, getTransitions, addComment, transitionIssue, createIssue, getIssueDescription, resolvedCreateIssueType, updateIssueDescription } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
-import { isJiraKey, normalizeJiraKey, parseConfluenceUrl } from "./types.js";
+import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
 import type { AtlassianClient } from "./client.js";
 import { formatAtlassianError, projectOutput } from "./format.js";
 import type { AtlassianCredentials } from "./credentials.js";
@@ -412,6 +412,48 @@ function confluenceWritePageTool(deps: AtlassianToolDeps): Tool {
   };
 }
 
+/** Coerce + validate the create-issue tool args (throws before any network call). */
+function createIssueArgs(args: Record<string, unknown>): { project: string; summary: string; description?: string; issuetype?: string; assignee?: string; site: string } {
+  const project = String(args.project ?? "").trim();
+  const summary = String(args.summary ?? "");
+  if (!project) throw new Error("jira_create_issue needs a project key");
+  if (!summary.trim()) throw new Error("jira_create_issue needs a non-empty summary");
+  return {
+    project,
+    summary,
+    description: args.description === undefined ? undefined : String(args.description ?? ""),
+    issuetype: args.issuetype === undefined ? undefined : String(args.issuetype).trim(),
+    assignee: args.assignee === undefined ? undefined : String(args.assignee),
+    site: String(args.site ?? ""),
+  };
+}
+
+/** Preflight the issue type then POST the create. Any preflight failure degrades to the provided type
+ *  (or none) with a note, so Jira's own POST error reaches the model instead of a generic preflight one. */
+async function createIssueNow(
+  deps: AtlassianToolDeps,
+  o: { project: string; summary: string; description?: string; issuetype?: string; assignee?: string; site: string },
+  signal: AbortSignal,
+): Promise<string> {
+  const { client } = resolveClient(deps, o.site);
+  let type: string | undefined;
+  let note = "";
+  try {
+    type = await resolvedCreateIssueType(client, o.project, o.issuetype, signal);
+  } catch (e) {
+    note = `Issue-type preflight failed (${formatAtlassianError(e)}); continuing with ${o.issuetype ? `issuetype '${o.issuetype}'` : "no issue type"}. `;
+    type = o.issuetype || undefined;
+  }
+  const r = await createIssue(client, {
+    project: o.project,
+    summary: o.summary,
+    ...(o.description !== undefined ? { description: o.description } : {}),
+    ...(type ? { issuetype: type } : {}),
+    ...(o.assignee ? { assignee: o.assignee } : {}),
+  }, signal);
+  return `${note ? `[${note}] ` : ""}Created ${r.key}: ${r.url}`;
+}
+
 /** Ask the user to confirm a write to an issue whose description came back empty; false when the answer is not "Write it". */
 function confirmEmptyDescription(deps: AtlassianToolDeps, key: string, signal: AbortSignal): Promise<boolean> {
   return deps.interaction.ask(
@@ -444,22 +486,10 @@ function jiraCreateIssueTool(deps: AtlassianToolDeps): Tool {
     // No key exists yet, so the preview always uses the bare group category.
     preview: async () => ({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } }),
     execute: async (args, _preview, signal, ctx) => {
-      const project = String(args.project ?? "").trim();
-      const summary = String(args.summary ?? "");
-      if (!project) throw new Error("jira_create_issue needs a project key");
-      if (!summary.trim()) throw new Error("jira_create_issue needs a non-empty summary");
-      const description = args.description === undefined ? undefined : String(args.description ?? "");
-      screenWriteBody(`${summary}\n${description ?? ""}`, ctx);
+      const o = createIssueArgs(args);
+      screenWriteBody(`${o.summary}\n${o.description ?? ""}`, ctx);
       try {
-        const { client } = resolveClient(deps, String(args.site ?? ""));
-        const r = await createIssue(client, {
-          project,
-          summary,
-          ...(description !== undefined ? { description } : {}),
-          ...(args.issuetype !== undefined ? { issuetype: String(args.issuetype) } : {}),
-          ...(args.assignee !== undefined ? { assignee: String(args.assignee) } : {}),
-        }, signal);
-        return `Created ${r.key}: ${r.url}`;
+        return await createIssueNow(deps, o, signal);
       } catch (e) {
         throw new Error(formatAtlassianError(e));
       }

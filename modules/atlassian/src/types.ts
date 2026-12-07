@@ -8,7 +8,7 @@ export class AtlassianError extends Error {
   constructor(
     readonly code: AtlassianErrorCode,
     message: string,
-    readonly opts?: { status?: number; retryAfterSec?: number },
+    readonly opts?: { status?: number; retryAfterSec?: number; /** First server errorMessages entry, for detail in mapped errors. */ detail?: string },
   ) { super(message); }
 }
 

@@ -141,8 +141,8 @@ export class AtlassianClient {
       this.opts.onUnauthorized?.();
       throw new AtlassianError("NotAuthed", "Atlassian token rejected or expired (401)", { status: 401 });
     }
-    if (status === 403) throw new AtlassianError("NoAccess", "No permission for this Atlassian resource (403)", { status: 403 });
-    if (status === 404) throw new AtlassianError("NotFound", "Resource not found or no permission (404)", { status: 404 });
+    if (status === 403) throw new AtlassianError("NoAccess", "No permission for this Atlassian resource (403)", { status: 403, detail: serverDetail(status, text) });
+    if (status === 404) throw new AtlassianError("NotFound", "Resource not found or no permission (404)", { status: 404, detail: serverDetail(status, text) });
     if (status === 409) throw new AtlassianError("Upstream", "page was modified (409); do not retry", { status: 409 });
     if (status === 429) {
       const ra = parseRetryAfter(headers["retry-after"]) ?? 5;

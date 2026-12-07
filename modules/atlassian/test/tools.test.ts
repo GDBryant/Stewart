@@ -516,9 +516,19 @@ describe("confluence_write_page", () => {
 
 describe("jira_create_issue", () => {
   const CREATE_URL = `${SITE}/rest/api/3/issue`;
+  const META_URL = `${SITE}/rest/api/3/issue/createmeta/ASD?expand=projects.issuetypes.fields`;
+  const META = {
+    projects: [{
+      id: 10000, key: "ASD", name: "Example",
+      issueTypes: [
+        { id: 10002, name: "Task", subTask: false, idStatus: "available", fields: { summary: [{ name: "summary", required: true }] } },
+        { id: 10001, name: "Story", subTask: false, idStatus: "available", fields: { summary: [{ name: "summary", required: true }] } },
+      ],
+    }],
+  };
   const CREATED = { id: "62113", key: "ASD-12", self: `${SITE}/rest/api/3/issue/62113` };
   const createCreds = (over: CredsOpts = {}) =>
-    creds({ status: "connected", routes: { [CREATE_URL]: JSON.stringify(CREATED) }, ...over });
+    creds({ status: "connected", routes: { [CREATE_URL]: JSON.stringify(CREATED), [META_URL]: JSON.stringify(META) }, ...over });
 
   it("preview is kind other with the bare group category (no key yet) and the external group", async () => {
     const c = await createCreds();
@@ -528,19 +538,25 @@ describe("jira_create_issue", () => {
     expect(await t.preview!({ project: "ASD", summary: "x" })).toEqual({ kind: "other", category: "ATLASSIAN", external: { group: "ATLASSIAN" } });
   });
 
-  it("posts the fields (markdown description as ADF) and reports the key and URL", async () => {
-    const calls: { url: string; method?: string; body?: string }[] = [];
-    const fetch: Fetcher = async (url, init) => {
+  /** A fetcher that answers the preflight GET (META) and the create POST (201 CREATED); records calls. */
+  function metaThenCreateFetch(calls: { url: string; method?: string; body?: string }[], over?: { meta?: unknown; postStatus?: number }): Fetcher {
+    return async (url, init) => {
       calls.push({ url, method: init.method, body: init.body });
-      return { status: 201, headers: {}, body: streamOf([JSON.stringify(CREATED)]) };
+      if (init.method === "GET") return { status: 200, headers: {}, body: streamOf([JSON.stringify(over?.meta ?? META)]) };
+      return { status: over?.postStatus ?? 201, headers: {}, body: streamOf([JSON.stringify(CREATED)]) };
     };
-    const c = await createCreds({ fetch });
+  }
+
+  it("GETs the project meta before the POST and posts the resolved fields (markdown description as ADF)", async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const c = await createCreds({ fetch: metaThenCreateFetch(calls) });
     const out = await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), {
       project: "ASD", summary: "A ticket", description: "# T\n\n**b**", issuetype: "Story", assignee: "Example User",
     });
     expect(out).toBe(`Created ASD-12: ${SITE}/browse/ASD-12`);
-    expect(calls[0]).toMatchObject({ url: CREATE_URL, method: "POST" });
-    const fields = JSON.parse(calls[0].body!).fields as Record<string, unknown>;
+    expect(calls[0]).toMatchObject({ url: META_URL, method: "GET" });
+    expect(calls[1]).toMatchObject({ url: CREATE_URL, method: "POST" });
+    const fields = JSON.parse(calls[1].body!).fields as Record<string, unknown>;
     expect(fields).toEqual({
       project: { key: "ASD" },
       summary: "A ticket",
@@ -553,12 +569,49 @@ describe("jira_create_issue", () => {
     });
   });
 
-  it("omits optional fields when not provided", async () => {
-    const calls: { body?: string }[] = [];
-    const fetch: Fetcher = async (_u, init) => { calls.push({ body: init.body }); return { status: 201, headers: {}, body: streamOf([JSON.stringify(CREATED)]) }; };
-    const c = await createCreds({ fetch });
+  it("defaults to the project's first issue type when none is given", async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const c = await createCreds({ fetch: metaThenCreateFetch(calls) });
     await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S" });
-    expect(JSON.parse(calls[0].body!)).toEqual({ fields: { project: { key: "ASD" }, summary: "S" } });
+    const fields = JSON.parse(calls[1].body!).fields as Record<string, unknown>;
+    expect(fields).toEqual({ project: { key: "ASD" }, summary: "S", issuetype: { name: "Task" } });
+  });
+
+  it("surfaces Jira's own 400 detail when a preflight-rejected issuetype is still POSTed", async () => {
+    const calls: { url: string; method?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method });
+      if (init.method === "GET") return { status: 200, headers: {}, body: streamOf([JSON.stringify(META)]) };
+      return { status: 400, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["Issue type Bug does not exist"] })]) };
+    };
+    const c = await createCreds({ fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S", issuetype: "Bug" }).catch((x) => x);
+    expect(String(e.message)).toContain("Issue type Bug does not exist");
+    expect(calls.map((x) => x.method)).toEqual(["GET", "POST"]);
+  });
+
+  it("still POSTs when the preflight 404s, using the provided issuetype and flagging the note", async () => {
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    const fetch: Fetcher = async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (init.method === "GET") return { status: 404, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["Project does not exist or you do not have permission to view it."] })]) };
+      return { status: 201, headers: {}, body: streamOf([JSON.stringify(CREATED)]) };
+    };
+    const c = await createCreds({ fetch });
+    const out = await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S", issuetype: "Story" });
+    expect(out).toContain("Created ASD-12");
+    expect(out).toMatch(/preflight failed/);
+    expect(calls).toHaveLength(2);
+    const fields = JSON.parse(calls[1]!.body!).fields as Record<string, unknown>;
+    expect(fields).toEqual({ project: { key: "ASD" }, summary: "S", issuetype: { name: "Story" } });
+  });
+
+  it("surfaces the POST's own 404 server detail when the preflight also 404s", async () => {
+    const fetch: Fetcher = async (_u, init) => ({ status: 404, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["Permission to create issues is denied."] })]) });
+    const c = await createCreds({ fetch });
+    const e = await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S" }).catch((x) => x);
+    expect(String(e.message)).toMatch(/not found|permission/i);
+    expect(String(e.message)).toContain("Permission to create issues is denied");
   });
 
   it("refuses a secret-flagged summary or description with no network call (D17)", async () => {
@@ -570,16 +623,23 @@ describe("jira_create_issue", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("does not retry a 5xx (D12): the first failed POST is the only request", async () => {
-    let n = 0;
-    const fetch: Fetcher = async () => { n++; return { status: 500, headers: {}, body: streamOf(["boom"]) }; };
+  it("does not retry a 5xx POST (D12): preflight GET + the first failed POST are the only requests", async () => {
+    const calls: { method?: string }[] = [];
+    const fetch: Fetcher = async (_u, init) => {
+      calls.push({ method: init.method });
+      if (init.method === "GET") return { status: 200, headers: {}, body: streamOf([JSON.stringify(META)]) };
+      return { status: 500, headers: {}, body: streamOf(["boom"]) };
+    };
     const c = await createCreds({ fetch });
     await expect(run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S" })).rejects.toThrow(/500|upstream/i);
-    expect(n).toBe(1);
+    expect(calls).toEqual([{ method: "GET" }, { method: "POST" }]);
   });
 
-  it("surfaces the server 400 detail verbatim", async () => {
-    const fetch: Fetcher = async () => ({ status: 400, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["The following required fields are not set: Summary"] })]) });
+  it("surfaces the server 400 detail when the create POST itself fails", async () => {
+    const fetch: Fetcher = async (_u, init) => {
+      if (init.method === "GET") return { status: 200, headers: {}, body: streamOf([JSON.stringify(META)]) };
+      return { status: 400, headers: {}, body: streamOf([JSON.stringify({ errorMessages: ["The following required fields are not set: Summary"] })]) };
+    };
     const c = await createCreds({ fetch });
     const e = await run(toolByName(atlassianTools(deps(c)), "jira_create_issue"), { project: "ASD", summary: "S" }).catch((x) => x);
     expect(String(e.message)).toContain("required fields are not set");
