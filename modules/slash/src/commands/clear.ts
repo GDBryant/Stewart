@@ -2,6 +2,7 @@ import type { SlashCommand } from "../types.js";
 
 export const clearCommand: SlashCommand = {
   name: "clear",
+  aliases: ["new"],
   argHint: "",
   description: "Start a new conversation: forget this chat's messages and engine state",
   async run(ctx) {

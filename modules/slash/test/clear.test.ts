@@ -3,10 +3,20 @@ import { runSlash } from "../src/api.js";
 import { locals, makeDeps, REGISTRY } from "./helpers.js";
 
 describe("/clear", () => {
-  it("is listed in /help output", async () => {
+  it("is listed in /help output with its /new alias", async () => {
     const { deps, events } = makeDeps();
     await runSlash(REGISTRY, deps, "/help");
-    expect(locals(events).join("\n")).toContain("/clear");
+    const help = locals(events).join("\n");
+    expect(help).toContain("/clear");
+    expect(help).toContain("/new");
+  });
+
+  it("/new is an alias for /clear", async () => {
+    const { deps, events, cleared } = makeDeps();
+    expect(await runSlash(REGISTRY, deps, "/new", "sess-1")).toBe(true);
+    expect(cleared).toEqual(["sess-1"]);
+    expect(locals(events)[0]).toContain("Cleared");
+    expect(REGISTRY.find("new")).toBe(REGISTRY.find("clear"));
   });
 
   it("clears the session via the injected hook and reports success", async () => {
