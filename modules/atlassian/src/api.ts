@@ -42,11 +42,14 @@ export {
   resolvedCreateIssueType,
   searchIssues,
   transitionIssue,
+  unfillableRequiredFields,
   updateIssueDescription,
   updateIssueSummary,
   type CreateIssueReq,
   type IssueDescription,
+  type JiraCreateMetaType,
   type JiraProjectMeta,
+  type ResolvedCreateIssueType,
 } from "./jira.js";
 export {
   AtlassianCredentials,

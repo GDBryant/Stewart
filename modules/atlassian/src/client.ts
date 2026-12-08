@@ -65,7 +65,13 @@ function firstMessage(j: Record<string, unknown>): string {
   return typeof j["message"] === "string" ? j["message"] : "";
 }
 
-/** First non-empty of the envelope variants. */
+function firstSpringDetail(j: Record<string, unknown>): string {
+  // Spring-style 404 envelope (ASD-8 live capture on altron: the v3 per-project createmeta route
+  // is gone, so Jira answers `{"title":"Not Found","detail":"No endpoint GET ..."}`).
+  return (typeof j["detail"] === "string" ? j["detail"] : "") || (typeof j["title"] === "string" ? j["title"] : "");
+}
+
+/** First non-empty of the envelope variants (Jira's errorMessages/errors/message first, Spring detail last). */
 export function serverDetail(status: number, text: string): string {
   if (status === 401) return "";
   let j: Record<string, unknown>;
@@ -74,7 +80,7 @@ export function serverDetail(status: number, text: string): string {
   } catch {
     return "";
   }
-  return firstErrorMessages(j) || firstErrorsDetail(j) || firstMessage(j);
+  return firstErrorMessages(j) || firstErrorsDetail(j) || firstMessage(j) || firstSpringDetail(j);
 }
 
 export class AtlassianClient {

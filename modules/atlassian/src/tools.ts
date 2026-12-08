@@ -3,7 +3,7 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, updateIssueDescription, updateIssueSummary } from "./jira.js";
+import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, unfillableRequiredFields, updateIssueDescription, updateIssueSummary } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
@@ -480,30 +480,33 @@ function createIssueArgs(args: Record<string, unknown>): { project: string; summ
   };
 }
 
-/** Preflight the issue type then POST the create. Any preflight failure degrades to the provided type
- *  (or none) with a note, so Jira's own POST error reaches the model instead of a generic preflight one. */
+/** Preflight the issue type then POST the create — fail-fast (ASD-8): the POST happens only with a
+ *  resolved creatable type. Any preflight failure (404/403/500/no creatable types, or a type whose
+ *  required fields the tool cannot supply) throws with the server's own text; no degrade-and-POST. */
 async function createIssueNow(
   deps: AtlassianToolDeps,
   o: { project: string; summary: string; description?: string; issuetype?: string; assignee?: string; site: string },
   signal: AbortSignal,
 ): Promise<string> {
   const { client } = resolveClient(deps, o.site);
-  let type: string | undefined;
-  let note = "";
+  let resolved;
   try {
-    type = await resolvedCreateIssueType(client, o.project, o.issuetype, signal);
+    resolved = await resolvedCreateIssueType(client, o.project, o.issuetype, signal);
   } catch (e) {
-    note = `Issue-type preflight failed (${formatAtlassianError(e)}); continuing with ${o.issuetype ? `issuetype '${o.issuetype}'` : "no issue type"}. `;
-    type = o.issuetype || undefined;
+    throw new Error(`Issue-type preflight failed for project ${o.project}: ${formatAtlassianError(e)} No issue was created.`);
+  }
+  const unfillable = unfillableRequiredFields(resolved.requiredFields);
+  if (unfillable.length) {
+    throw new Error(`project ${o.project} requires the field(s) ${unfillable.join(", ")} for issue type '${resolved.issuetype}', which jira_create_issue cannot supply. No issue was created.`);
   }
   const r = await createIssue(client, {
     project: o.project,
     summary: o.summary,
     ...(o.description !== undefined ? { description: o.description } : {}),
-    ...(type ? { issuetype: type } : {}),
+    issuetype: resolved.issuetype,
     ...(o.assignee ? { assignee: o.assignee } : {}),
   }, signal);
-  return `${note ? `[${note}] ` : ""}Created ${r.key}: ${r.url}`;
+  return `Created ${r.key}: ${r.url}`;
 }
 
 /** Ask the user to confirm a write to an issue whose description came back empty; false when the answer is not "Write it". */
@@ -518,14 +521,14 @@ function jiraCreateIssueTool(deps: AtlassianToolDeps): Tool {
   return {
     spec: {
       name: "jira_create_issue",
-      description: "Create a Jira issue in a project. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. Only call this when the user asked to create that specific ticket.",
+      description: "Create a Jira issue in a project. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. Only call this when the user asked to create that specific ticket. Fails fast (no issue is created) when the project's createmeta preflight fails or the chosen issue type needs fields this tool cannot supply.",
       parameters: {
         type: "object",
         properties: {
           project: { type: "string", description: "The project key, e.g. ASD." },
           summary: { type: "string", description: "The issue summary (title)." },
           description: { type: "string", description: "Optional issue description in markdown." },
-          issuetype: { type: "string", description: "Optional issue type name, e.g. Story." },
+          issuetype: { type: "string", description: "Optional issue type name, chosen by the kind of work: Story for features (the default when omitted), Bug for defect reports, Task for small work, Epic for a large task with possible sub-tasks only. Must be a type the project's createmeta exposes; an unsupported name fails with the valid list and no issue is created." },
           assignee: { type: "string", description: "Optional assignee display name." },
           site: { type: "string", description: "Optional site host to use when several are connected." },
         },

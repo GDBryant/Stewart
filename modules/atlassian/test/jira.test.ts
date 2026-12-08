@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { streamOf, type Fetcher, type FetchResponse } from "@stewart/kernel";
-import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getIssueSummary, getTransitions, myself, requireJql, resolvedCreateIssueType, searchIssues, textToAdf, transitionIssue, updateIssueSummary } from "../src/api.js";
+import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getIssueSummary, getTransitions, myself, requireJql, resolvedCreateIssueType, searchIssues, textToAdf, transitionIssue, unfillableRequiredFields, updateIssueSummary } from "../src/api.js";
 
 const SITE = "https://example.atlassian.net";
 const fx = (n: string) => readFileSync(resolve(import.meta.dirname, `fixtures/${n}`), "utf8");
@@ -222,19 +222,33 @@ describe("resolvedCreateIssueType", () => {
       id: 10000, key: "ASD", name: "Example",
       issueTypes: [
         { id: 10002, name: "Task", subTask: false, idStatus: "available", fields: {} },
-        { id: 10001, name: "Story", subTask: false, idStatus: "available", fields: {} },
+        { id: 10001, name: "Story", subTask: false, idStatus: "available", fields: { summary: [{ name: "summary", required: true }] } },
+      ],
+    }],
+  };
+  const META_NO_STORY = {
+    projects: [{
+      id: 10000, key: "ASD", name: "Example",
+      issueTypes: [
+        { id: 10002, name: "Task", subTask: false, idStatus: "available", fields: { summary: [{ name: "summary", required: true }] } },
+        { id: 10003, name: "Sub-task", subTask: true, idStatus: "available", fields: {} },
       ],
     }],
   };
 
-  it("keeps a valid issuetype as the server spells it", async () => {
+  it("keeps a valid issuetype as the server spells it and returns its required fields", async () => {
     const c = client(route({ [META_URL]: JSON.stringify(META) }));
-    await expect(resolvedCreateIssueType(c, "ASD", "story")).resolves.toBe("Story");
+    await expect(resolvedCreateIssueType(c, "ASD", "story")).resolves.toEqual({ issuetype: "Story", requiredFields: ["summary"] });
   });
 
-  it("defaults to the first type when none is given", async () => {
+  it("defaults to Story when none is given (ASD-8: createmeta has no project-level default)", async () => {
     const c = client(route({ [META_URL]: JSON.stringify(META) }));
-    await expect(resolvedCreateIssueType(c, "ASD", undefined)).resolves.toBe("Task");
+    await expect(resolvedCreateIssueType(c, "ASD", undefined)).resolves.toMatchObject({ issuetype: "Story" });
+  });
+
+  it("falls back to the first creatable type when Story is absent (documented interpretation)", async () => {
+    const c = client(route({ [META_URL]: JSON.stringify(META_NO_STORY) }));
+    await expect(resolvedCreateIssueType(c, "ASD", undefined)).resolves.toMatchObject({ issuetype: "Task" });
   });
 
   it("rejects an unknown issuetype before any create, listing the valid ones", async () => {
@@ -261,6 +275,18 @@ describe("resolvedCreateIssueType", () => {
     expect(e.code).toBe("NotFound");
     expect(e.opts?.detail).toBeTruthy();
     expect(String(e.opts?.detail)).toMatch(/permission|exist/i);
+  });
+});
+
+describe("unfillableRequiredFields", () => {
+  it("is empty for fields the tool supplies (summary, description, assignee)", () => {
+    expect(unfillableRequiredFields(["summary", "Description", "assignee"])).toEqual([]);
+  });
+  it("names every required field the tool cannot supply", () => {
+    expect(unfillableRequiredFields(["summary", "customfield_10010", "components"])).toEqual(["customfield_10010", "components"]);
+  });
+  it("ignores empty field names", () => {
+    expect(unfillableRequiredFields(["", "  "])).toEqual([]);
   });
 });
 

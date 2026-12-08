@@ -198,4 +198,11 @@ describe("serverDetail", () => {
     expect(serverDetail(401, "Client must be authenticated to access this resource.")).toBe("");
     expect(serverDetail(400, "not json")).toBe("");
   });
+
+  it("extracts the Spring detail (ASD-8 altron capture: removed v3 createmeta route)", () => {
+    expect(serverDetail(404, '{"type":"about:blank","title":"Not Found","status":404,"detail":"No endpoint GET /rest/api/3/issue/createmeta/ASD.","instance":"/rest/api/3/issue/createmeta/ASD"}'))
+      .toBe("No endpoint GET /rest/api/3/issue/createmeta/ASD.");
+    // errorMessages still wins when both are present
+    expect(serverDetail(404, '{"errorMessages":["Jira says so"],"detail":"spring"}')).toBe("Jira says so");
+  });
 });

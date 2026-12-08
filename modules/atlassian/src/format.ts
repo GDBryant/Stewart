@@ -34,10 +34,18 @@ const ATLAS_ERROR_TEXT: Partial<Record<AtlassianErrorCode, string>> = {
   NotFound: "Atlassian resource not found or no permission; tell the user and do not retry.",
 };
 
+/** Upstream errors (ASD-8): append opts.detail when it is not already baked into the message
+ *  (client.throwFor bakes server detail into the message for 4xx/5xx; 409/429 carry none). */
+function upstreamErrorText(e: AtlassianError): string {
+  const base = `Atlassian request failed${e.opts?.status ? ` (HTTP ${e.opts.status})` : ""}: ${e.message}`;
+  const detail = e.opts?.detail ?? "";
+  return detail && !e.message.endsWith(detail) ? `${base} — ${detail}` : base;
+}
+
 export function formatAtlassianError(e: unknown): string {
   if (e instanceof AtlassianError) {
     if (e.code === "RateLimited") return `Atlassian rate limited; retry after ${e.opts?.retryAfterSec ?? "?"}s.`;
-    if (e.code === "Upstream") return `Atlassian request failed${e.opts?.status ? ` (HTTP ${e.opts.status})` : ""}: ${e.message}`;
+    if (e.code === "Upstream") return upstreamErrorText(e);
     if (e.code === "Network") return `Could not reach Atlassian: ${e.message}`;
     const base = ATLAS_ERROR_TEXT[e.code] ?? e.message;
     const detail = e.opts?.detail ?? "";
