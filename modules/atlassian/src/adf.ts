@@ -14,7 +14,10 @@ function textWithMarks(n: Node): string {
     if (m.type === "code") out = `\`${out}\``;
     else if (m.type === "strong") out = `**${out}**`;
     else if (m.type === "em") out = `*${out}*`;
-    else if (m.type === "link") out = `[${out}](${attrText(n, "href") || m.attrs?.href || ""})`;
+    else if (m.type === "link") {
+      const href = m.attrs?.href;
+      if (typeof href === "string" && href) out = `[${out}](${href})`;
+    }
   }
   return out;
 }

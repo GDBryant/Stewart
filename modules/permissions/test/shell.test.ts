@@ -21,8 +21,11 @@ describe("splitShellPrograms characterization", () => {
     expect(splitShellPrograms("echo a\\")).toEqual(["echo"]);
   });
 
-  it("does not reject substitutions inside quotes", () => {
-    expect(splitShellPrograms('echo "$(id)"')).toEqual(["echo"]);
+  it("rejects substitutions inside double quotes, accepts them inside single quotes", () => {
+    expect(splitShellPrograms('echo "$(id)"')).toBeNull();
+    expect(splitShellPrograms('echo "`id`"')).toBeNull();
+    expect(splitShellPrograms('echo "\\$(id)"')).toEqual(["echo"]);
+    expect(splitShellPrograms("echo '$(id)'")).toEqual(["echo"]);
     expect(splitShellPrograms("echo '`id`'")).toEqual(["echo"]);
     expect(splitShellPrograms("echo 'a\"b' \"c'd\"")).toEqual(["echo"]);
   });

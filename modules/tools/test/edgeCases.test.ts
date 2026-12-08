@@ -214,6 +214,12 @@ describe("applyUnifiedPatch", () => {
 });
 
 describe("checkReadOnlyCommand", () => {
+  it("rejects command substitution inside double quotes", () => {
+    expect(() => checkReadOnlyCommand('cat "$(rm x)"', "investigator")).toThrow(/not allowed/);
+    expect(() => checkReadOnlyCommand('cat "`rm x`"', "investigator")).toThrow(/not allowed/);
+    expect(() => checkReadOnlyCommand('cat "plain"', "investigator")).not.toThrow();
+  });
+
   it("allows read-only programs and git read subcommands; rejects the rest", () => {
     expect(() => checkReadOnlyCommand("ls -la", "investigator")).not.toThrow();
     expect(() => checkReadOnlyCommand("git status", "investigator")).not.toThrow();

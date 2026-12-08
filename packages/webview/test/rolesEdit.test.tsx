@@ -49,6 +49,22 @@ describe("role edit form", () => {
     });
   });
 
+  it("lists only agents whose qualification passed at version >= 2", () => {
+    const mk = (qa: { passed: boolean; version: number }): ChannelSummary[] => [
+      { id: "c", type: "openai-compatible", enabled: true, modelCaps: { m: { qualified: { agent: qa, function: { passed: true, version: 2 } } } } },
+    ];
+    const opts = (ch: ChannelSummary[]) => {
+      render(<RolesSection store={new Store(new MockBridge())} roles={[{ id: "lead", enabled: true }]} agents={agents} channels={ch} skills={[]} />);
+      fireEvent.click(screen.getByText("Edit"));
+      const names = [...(screen.getByLabelText("primary agent") as HTMLSelectElement).options].map((o) => o.value).filter(Boolean);
+      cleanup();
+      return names;
+    };
+    expect(opts(mk({ passed: true, version: 2 }))).toEqual(["a1", "a2"]);
+    expect(opts(mk({ passed: false, version: 2 }))).toEqual([]);
+    expect(opts(mk({ passed: true, version: 1 }))).toEqual([]);
+  });
+
   it("empty candidates leave only the blank option and a disabled secondary", () => {
     const bridge = new MockBridge();
     const store = new Store(bridge);

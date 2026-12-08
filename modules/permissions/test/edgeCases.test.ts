@@ -64,6 +64,21 @@ describe("Grants.isGranted program grants", () => {
   });
 });
 
+describe("Grants quoted command substitution", () => {
+  const cmd2 = (c: string): ToolPreview => ({ kind: "command", command: c, cwd: "/w" });
+
+  it("is not auto-approved by a program grant and records a category grant", () => {
+    const g = new Grants();
+    g.record("chat", "COMMANDS", cmd2("echo hi"));
+    expect(g.isGranted("COMMANDS", cmd2('echo "$(id)"'))).toBe(false);
+    expect(g.isGranted("COMMANDS", cmd2('echo "`id`"'))).toBe(false);
+    expect(g.isGranted("COMMANDS", cmd2("echo '$(id)'"))).toBe(true);
+    const h = new Grants();
+    h.record("chat", "COMMANDS", cmd2('echo "$(id)"'));
+    expect(h.isGranted("COMMANDS", cmd2("ls"))).toBe(true); // category grant, not a program grant
+  });
+});
+
 describe("Grants.revoke", () => {
   it("revokes per scope and per category", () => {
     const g = new Grants();

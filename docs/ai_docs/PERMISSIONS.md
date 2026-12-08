@@ -44,13 +44,13 @@ A program grant covers **every** invocation of that program: any arguments, any 
 
 ## Sub-command matching
 
-`ShellCommandSplitter` splits the command on `;`, `&&`, `||`, `|`, `&` and newlines outside quotes, then takes each segment's program token (on Windows `cmd /c`, splitting on `&` and `|`, case-insensitive, `.exe` ignored).
+`ShellScanner` (`modules/permissions/src/shell.ts`) splits the command on `;`, `&&`, `||`, `|`, `&` and newlines outside quotes, then takes each segment's program token (on Windows `cmd /c`, splitting on `&` and `|`, case-insensitive, `.exe` ignored).
 
 Not split into commands: `2>&1`, `>/dev/null`, `&>`, `|&` and quoted operators. Safe leading `VAR=value` assignments are stripped.
 
 The command is unparseable (always prompts) when it contains:
 
-- command/process substitution (`$()`, backticks, `<( )`), file redirections (`> out`), heredocs
+- command/process substitution (`$()`, backticks, `<( )`; also inside double quotes — single quotes and `\$(` are literal; `$VAR` inside double quotes stays parseable), file redirections (`> out`), heredocs
 - dangerous assignments (`PATH`, `LD_PRELOAD`, `IFS`, `BASH_ENV`, `ENV`, `CDPATH`, `SHELLOPTS`, `GLOBIGNORE`, `PYTHONPATH`, `NODE_OPTIONS`, `PERL5OPT`, ...)
 - shells, interpreters, launchers and builtins that could re-enter the shell (`sh -c` variants, `python -c`, `xargs`, `find -exec`, `sudo`, `env`, `command`, `timeout`, `awk`, `sed`, `source`, `cd`, `export`, ...)
 - grouping `()`, `{}`, negation `!`, comment-only or empty input, unbalanced quotes, a trailing `\`

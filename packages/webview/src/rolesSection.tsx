@@ -7,7 +7,10 @@ import { ChannelDot } from "./channelColors.js";
 import { RoleEditForm } from "./RoleEditorForm.js";
 
 const SIDE_EFFECT_TOOLS = new Set(["WriteFile", "EditFile", "ApplyPatch", "RunTerminal"]);
-type ModelCapsView = { vision?: boolean; qualified?: Record<string, { passed?: boolean; version?: number } | undefined> };
+/** Structural subset of `models` `Qual`; `QUAL_MIN` mirrors `QUAL_MIN_VERSION` (the webview cannot import `models`). */
+type QualView = { passed?: boolean; version?: number };
+type ModelCapsView = { vision?: boolean; qualified?: Record<string, QualView | undefined> };
+const QUAL_MIN = 2;
 
 /** Agents the role accepts: qualified for its kind, with vision when it needs it (the server refuses the rest). */
 function agentsForRole(role: RoleSummary, agents: AgentSummary[], channels: ChannelSummary[]): AgentSummary[] {
@@ -15,7 +18,7 @@ function agentsForRole(role: RoleSummary, agents: AgentSummary[], channels: Chan
   return agents.filter((a) => {
     const caps = channels.find((c) => c.id === a.channel)?.modelCaps?.[a.model] as ModelCapsView | undefined;
     const q = caps?.qualified?.[kind];
-    return q?.passed === true && (q.version ?? 0) >= 2 && (!role.needs?.vision || caps?.vision === true);
+    return q?.passed === true && (q.version ?? 0) >= QUAL_MIN && (!role.needs?.vision || caps?.vision === true);
   });
 }
 

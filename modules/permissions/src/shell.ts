@@ -60,6 +60,7 @@ class ShellScanner {
       this.cur += c + this.command[++this.i];
       return false;
     }
+    if (this.isSubshell(c)) return true;
     if (c === '"') this.state = "none";
     this.cur += c;
     return false;

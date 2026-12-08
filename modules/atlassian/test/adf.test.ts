@@ -19,6 +19,13 @@ describe("adfToText", () => {
     expect(adfToText(doc)).toBe("Hello\n**bold** and `code` and [link](https://example.com)");
   });
 
+  it("renders a link mark with a non-string href as plain text", () => {
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [
+      { type: "text", text: "x", marks: [{ type: "link", attrs: { href: 5 } }] },
+    ] }] };
+    expect(adfToText(doc)).toBe("x");
+  });
+
   it("converts headings with level", () => {
     const doc = { type: "doc", content: [{ type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Title" }] }] };
     expect(adfToText(doc)).toBe("### Title");
@@ -63,7 +70,7 @@ describe("adfToText", () => {
       ] },
       { type: "docFallback", content: [{ type: "paragraph", content: [{ type: "text", text: "ff" }] }] },
     ] };
-    expect(adfToText(doc)).toBe("*em*[ link-nomark]()\nff");
+    expect(adfToText(doc)).toBe("*em* link-nomark\nff");
   });
 
   it("converts tables to pipe rows", () => {
