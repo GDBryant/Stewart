@@ -23,6 +23,23 @@ function refreshSummary(m: RefreshReply): string {
   return `models refresh: ${parts.length ? parts.join(", ") : "agents up to date"}`;
 }
 
+type HistoryPlan = { goal?: string; status?: string; active?: boolean; milestones?: { id: string; title: string; status: string; checkpoint?: string }[] };
+
+/** P3: a plan whose every milestone is terminal is settled, no matter what its stored status says
+ *  (a stale `paused` with a failed milestone is the stuck-card repro) — it loads inactive, so the
+ *  caller renders it as a transcript card only. Zero milestones mounts nothing (no stuck live
+ *  empty card, no empty transcript card); a pending milestone keeps the plan live for Resume. */
+function loadPlanState(p?: HistoryPlan): PlanState | undefined {
+  const ms = (p?.milestones ?? []).map((x) => ({ id: x.id, title: x.title, status: (x.status === "done" ? "done" : x.status === "failed" ? "failed" : "pending") as "done" | "failed" | "pending", checkpoint: x.checkpoint }));
+  if (!p || ms.length === 0) return undefined;
+  const settled = ms.every((x) => x.status === "done" || x.status === "failed");
+  return {
+    goal: p.goal,
+    active: !settled && (p.active ?? (p.status === "active" || p.status === "paused")),
+    milestones: ms,
+  };
+}
+
 export class StoreReplies {
   constructor(private readonly host: Pick<HandlerHost, "getState" | "patch" | "post" | "nextItemSeq" | "nextInsertSeq" | "requestConfig">) {}
 
@@ -187,16 +204,7 @@ export class StoreReplies {
         ...(guided ? { guidance: true } : {}),
       };
     });
-    // P3: a plan whose every milestone is terminal is settled, no matter what its stored status says
-    // (a stale `paused` with a failed milestone is the stuck-card repro) — it loads as a transcript
-    // card only. Zero milestones never count as settled (a fresh plan with no started milestones is live).
-    const ms = (m.plan?.milestones ?? []).map((x) => ({ id: x.id, title: x.title, status: (x.status === "done" ? "done" : x.status === "failed" ? "failed" : "pending") as "done" | "failed" | "pending", checkpoint: x.checkpoint }));
-    const settled = ms.length > 0 && ms.every((x) => x.status === "done" || x.status === "failed");
-    // Zero milestones: mount nothing (neither a stuck live empty card nor an empty transcript card).
-    const plan: PlanState | undefined =
-      m.plan && ms.length > 0
-        ? { goal: m.plan.goal, active: !settled && (m.plan.active ?? (m.plan.status === "active" || m.plan.status === "paused")), milestones: ms }
-        : undefined;
+    const plan = loadPlanState(m.plan);
     this.patch({
       items: plan && !plan.active ? [...items, planCardItem(plan, this.host.nextItemSeq())] : items,
       sessionId: m.sessionId,
