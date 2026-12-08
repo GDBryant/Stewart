@@ -2,7 +2,7 @@
   "name": "stewart",
   "displayName": "Stewart",
   "description": "Multi-role AI assistant",
-  "version": "3.2.2",
+  "version": "3.2.3",
   "private": true,
   "publisher": "stewart",
   "license": "MIT",

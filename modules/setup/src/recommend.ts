@@ -161,7 +161,8 @@ async function buildCandidates(config: EffectiveConfig, channels: RecommendChann
       else {
         const info = await opts.priceFor?.(c.channel, c.model);
         if (info) {
-          c.price = { inPerMTok: info.inPerMTok, outPerMTok: info.outPerMTok };
+          // A live entry without a price carries none (absent = unknown, never 0): keep c.price unset.
+          if (info.inPerMTok !== undefined) c.price = { inPerMTok: info.inPerMTok, outPerMTok: info.outPerMTok };
           if (c.caps.contextTokens === undefined && info.contextTokens !== undefined) {
             c.caps = { ...c.caps, contextTokens: info.contextTokens };
           }

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { parse as parseYaml } from "yaml";
 import type { ChannelAdapter, ChatEvent } from "@stewart/channels";
 import { Core } from "../src/core.js";
 import type { ConfigStore } from "@stewart/config";
@@ -37,18 +38,65 @@ describe("channel.probe catalog info", () => {
     const core = catalogCore(fakeAdapter({ "gpt-5-mini": { inPerMTok: 9, outPerMTok: 9 } }));
     await core.attachProject("p", fakeHost().host);
     const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as {
-      ok: boolean; catalog?: { inPerMTok: number; source: string };
+      ok: boolean; catalog?: { inPerMTok: number; outPerMTok: number; source: string; contextTokens?: number };
     };
-    expect(r.catalog).toEqual({ inPerMTok: 9, outPerMTok: 9, source: "live" });
+    // M5 merge, not shadow: catalog window (400000) + family/tier survive; price is live's
+    expect(r.catalog?.inPerMTok).toBe(9);
+    expect(r.catalog?.outPerMTok).toBe(9);
+    expect(r.catalog?.source).toBe("live");
+    expect(r.catalog?.contextTokens).toBe(400000);
+    expect(r.catalog).toMatchObject({ family: "gpt-5", tier: "mid" });
   });
 
   it("carries the live contextTokens into the surfaced catalog info", async () => {
     const core = catalogCore(fakeAdapter({ "gpt-5-mini": { inPerMTok: 9, outPerMTok: 9, contextTokens: 128000 } }));
     await core.attachProject("p", fakeHost().host);
     const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as {
-      ok: boolean; catalog?: { contextTokens?: number; source: string };
+      ok: boolean; catalog?: { inPerMTok: number; outPerMTok: number; contextTokens?: number; source: string };
     };
-    expect(r.catalog).toEqual({ inPerMTok: 9, outPerMTok: 9, contextTokens: 128000, source: "live" });
+    // live window (128000) overrides the catalog's 400000
+    expect(r.catalog).toMatchObject({ inPerMTok: 9, outPerMTok: 9, contextTokens: 128000, source: "live" });
+    expect(r.catalog).toMatchObject({ family: "gpt-5", tier: "mid" });
+  });
+
+  it("models.refresh mints a context-only model as unmetered with no price (M5 end to end)", async () => {
+    const layer: Record<string, string | undefined> = {};
+    const user: ConfigStore = { read: async () => ({ ...layer }), write: async (f, y) => { layer[f] = y; } };
+    const adapter: ChannelAdapter = {
+      type: "fake",
+      listModels: async () => ["mystery-model"],
+      probeCaps: async () => ({}),
+      chat: async function* (): AsyncIterable<ChatEvent> {},
+      priceList: async () => ({ "mystery-model": { contextTokens: 65536 } }),
+    };
+    const core = new Core({
+      defaults: { "channels.yaml": "version: 1\nitems:\n  - id: c1\n    type: fake\n    enabled: true\n", "agents.yaml": "version: 1\nitems: []\n" },
+      userConfig: user,
+      projectConfig: async () => memStore(),
+      fetcher: async () => { throw new Error("no fetch"); },
+      emitEvent: () => {},
+    });
+    core.channels.register("fake", () => adapter);
+    await core.attachProject("p", fakeHost().host);
+    vi.spyOn(core.ctx("p").interaction, "ask").mockImplementation(async () => ({ kind: "answered" as const, value: "Add" }));
+    const res = (await core.dispatch("models.refresh", { projectId: "p" })) as { ok: boolean; added?: string[] };
+    expect(res.ok).toBe(true);
+    const agents = (parseYaml(layer["agents.yaml"] ?? "") as { items?: { model: string; billing?: string; price?: unknown }[] } | null)?.items ?? [];
+    const minted = agents.find((a) => a.model === "mystery-model");
+    expect(minted).toBeDefined();
+    expect(minted?.billing).toBe("unmetered");
+    expect(minted?.price).toBeUndefined();
+  });
+
+  it("a live entry with a window but no price keeps the catalog price, never a zero (M5)", async () => {
+    const core = catalogCore(fakeAdapter({ "gpt-5-mini": { contextTokens: 128000 } }));
+    await core.attachProject("p", fakeHost().host);
+    const r = (await core.dispatch("channel.probe", { projectId: "p", channelId: "c1", model: "gpt-5-mini" })) as {
+      ok: boolean; catalog?: { contextTokens?: number; inPerMTok?: number; outPerMTok?: number; source: string };
+    };
+    // window from live (128000 over the catalog's 400000), price from the catalog (0.25/2, not 0)
+    expect(r.catalog).toMatchObject({ contextTokens: 128000, inPerMTok: 0.25, outPerMTok: 2, source: "catalog 2026-11" });
+    expect(r.catalog).toMatchObject({ family: "gpt-5", tier: "mid" });
   });
 
   it("falls back to the catalog and reports it absent for unknown models", async () => {

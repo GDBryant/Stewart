@@ -62,3 +62,35 @@ Tests: `modules/models/test/profile.test.ts` (precedence incl. live-beats-catalo
 
 AI Factory's `/models` returns no `context_length`, so M1/M2's live window is absent there (AIF windows in `channels.yaml` are hand-set). New fallback: `OpenAICompatAdapter.probeContextWindow` sends one oversized no-tool prompt (~352k `hi ` filler, `max_tokens: 1`); a vLLM-style 400 names the limit ("maximum context length is N tokens") and that is the declared window. An *accepted* prompt proves nothing (no limit within reach), so no window is returned and the existing live/catalog fallbacks apply. The filler is deliberately ≤352k: a rejected oversized prompt bills nothing while an accepted one is priced normally (~$0.38 at AIF), and windows above ~352k stay user-configured. `handleChannelProbe` (`withLiveWindow`) runs it only when the tool probe and the user's `modelCaps` left the window unset, and never lets it fail the probe. Measured on AIF: qwen3-8-27b declares 262144 (captured), glm-5-3-flash declares 1000000 (at ≥1.28M prompt; the 352k probe returns undefined for it by design, user config keeps it).
 
+## M5 — refactor review: "seam split" proposed, dropped (2026-12-06)
+
+Reviewed a proposal to (a) split `PriceEntry` at the `ManagedChannel`/`priceCache` seams so only the wire parse carries `contextTokens`, and (b) rename `parsePriceEntry`. Aggressive interrogation (interrogator role) verdict: **drop the split, keep the unified type as built in M2; fix one real bug it exposed.**
+
+**Why the split fails:**
+
+1. **It regresses M3's `live` source label** — `ctxInfo` (`webview/src/agentExtra.tsx:52-53`) reads `probe.catalog.contextTokens`; a price-only `catalogFor` output makes the `live` tier unreachable, and `packages/core/test/channelPricing.test.ts:45-52` asserts exactly that field.
+2. **It doubles the `/models` fetch** — a separate window cache at the core has to refetch at attach/reload unless the split is done inside `ManagedChannel.priceList`, which then stops being a pass-through.
+3. **It violates the docs hard rule** without a plan step — `ARCHITECTURE_NOW.md:150` and this file's M2 describe the unified `PriceEntry` at all three seams.
+
+**The bug the review exposed (to fix):** `parsePriceEntry` emits context-only entries as `{inPerMTok: 0, outPerMTok: 0, contextTokens}` (`channels/src/openai.ts`, asserted in `test/pricing.test.ts` "keeps contextTokens even when the entry has a window but no pricing"). `0` means **free** downstream, so a model whose pricing is *unknown* is treated as free. Verified consumers (second review, 2026-12-08):
+
+1. `billingFor` (`setup/src/modelSync.ts:94`, `webview/src/wizardApply.ts:4`) → `billing: "free"` via wizard Apply, Refresh Agents "Add all" (`handlers/models.ts` `mintFor` → `mintAgent`).
+2. **Assignment ranking** — `setup/src/recommend.ts:164` copies the `{0,0}` price and `assign.ts:108` (`price?.inPerMTok === 0` → cost tier 0): context-only models rank as the *cheapest* candidates. (Missed in the first review.)
+3. **`catalogFor` shadowing** — `util.ts:123` returns `{...live, source:"live"}` whenever an entry exists, so a context-only live entry hides a price the static catalog knows (after the fix this would turn "priced" into "unmetered").
+4. `resolvePrice` (`models/src/profile.ts:47`) has the same `{0,0}`/shadowing flaw (violates its own "unknown stays undefined, never 0"). Latent: no caller passes `live` today (all `resolveModelProfile` calls omit it), but fix it so the type stays honest.
+
+**Fix (the M5 change)** — keep one fetch, one `PriceEntry`, one `priceCache`:
+
+- **Type:** `PriceEntry.inPerMTok?`/`outPerMTok?` become optional (decided; no "or omit"). `PriceMap` (`profile.ts:11`) becomes an alias of `PriceEntry` record so the two cannot drift. Run `pnpm -r typecheck` and fix every consumer it flags (authoritative list; the four above are the known behavioral ones).
+- **Parse:** context-only entry → `{ contextTokens }` only, no price fields. Rename `parsePriceEntry` → `parseModelsEntry` (file-local); update its "zero prices" comment. Do not rename `priceCache`.
+- **`catalogFor`:** merge, don't shadow — window from live; price from live when `inPerMTok` is defined, else from the static catalog; `source: "live"` only when live supplied the price (window-only live keeps `source` of the price tier, so M3's `ctxInfo` still reads `catalog.contextTokens`).
+- **`resolvePrice`:** guard on `live?.[model]?.inPerMTok !== undefined`, else fall through to catalog.
+- **`recommend.ts`:** set `c.price` only when `info.inPerMTok !== undefined`; still fold `contextTokens`. `billingFor` needs no change (undefined → unmetered).
+
+**Tests:** `pricing.test.ts` (context-only entry has no price fields); `channelPricing.test.ts` (probe `catalog` for a context-only model has no `inPerMTok: 0`; catalog price still applies beneath a live window; live price wins when present); `profile.test.ts` (context-only live → no price, catalog price applies); `recommend`/`assign` (context-only is not cost tier 0); wizard/`mintAgent` classify it `unmetered`.
+
+**Docs (same commit):** `ARCHITECTURE_NOW.md` §3a pricing line (unpriced live entry ⇒ unmetered, catalog price still applies, not free) + `PROGRESS.md` note.
+
+**Accepted gap:** agents already minted `billing: "free"` from an unknown-price model stay so — Refresh Agents does not re-mint existing agents. No reconcile step in M5; users can edit `billing` in Settings. (Revisit if any AIF-style channel is affected: check `agents.yaml` for `free` agents on channels without a `pricing` field.)
+
+**Not changed:** the unified type stays (split dropped above). `probeCaps` remains window-free. Run-path windows still arrive via `fillWindows`. Precedence (user > probe > live > catalog) is untouched.

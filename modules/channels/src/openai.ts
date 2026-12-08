@@ -72,17 +72,18 @@ function chatBody(cfg: ChannelConfig, req: ChatRequest): string {
 }
 
 /** One /models entry parsed to a price record, or undefined when it carries no price and no window. */
-function parsePriceEntry(m: { pricing?: { prompt?: string; completion?: string }; context_length?: number }): PriceEntry | undefined {
+function parseModelsEntry(m: { pricing?: { prompt?: string; completion?: string }; context_length?: number }): PriceEntry | undefined {
   const pin = Number(m.pricing?.prompt);
   const pout = Number(m.pricing?.completion);
   const ctx = Number(m.context_length);
   const hasCtx = Number.isFinite(ctx) && ctx > 0;
   const hasPrice = Number.isFinite(pin) && Number.isFinite(pout) && (pin > 0 || pout > 0);
   if (!hasPrice && !hasCtx) return undefined;
-  // Without pricing the entry still keeps the window (zero prices) so callers can learn the window.
+  // Without a positive price the entry keeps only the window: an absent price means unknown,
+  // never free (0 is reserved for a provider's real zero price).
   return hasPrice
     ? { inPerMTok: pin * 1e6, outPerMTok: pout * 1e6, ...(hasCtx ? { contextTokens: ctx } : {}) }
-    : { inPerMTok: 0, outPerMTok: 0, contextTokens: ctx };
+    : { contextTokens: ctx };
 }
 
 /** OpenAI-compatible channel: SSE streaming, GET /models, dummy-tool capability probe. */
@@ -133,7 +134,7 @@ export class OpenAICompatAdapter implements ChannelAdapter {
     const out: Record<string, PriceEntry> = {};
     for (const m of (j.data ?? []) as { id?: string; pricing?: { prompt?: string; completion?: string }; context_length?: number }[]) {
       if (!m.id) continue;
-      const entry = parsePriceEntry(m);
+      const entry = parseModelsEntry(m);
       if (entry) out[m.id] = entry;
     }
     return Object.keys(out).length ? out : undefined;

@@ -114,6 +114,14 @@ describe("perf and cost scoring", () => {
     expect(costHigh.assignments[0].model).toBe("f:30b");
   });
 
+  it("an unpriced hosted candidate (no price, no costTier) is not the free/cost tier 0 (M5)", () => {
+    // Same strength; the unknown-price hosted model must not beat a truly free local one on cost.
+    const unpriced = c("h:30b", { tools: "native" }, "openai-compatible", "c2");
+    const free = { ...c("f:30b", { tools: "native" }), costTier: "free" as const, costBlended: 0 };
+    const costHigh = scoreAssignments(["lead"], [unpriced, free], { priorities: { speed: 2, cost: 3, quality: 2 } });
+    expect(costHigh.assignments[0].model).toBe("f:30b");
+  });
+
   it("warns when a local model likely exceeds memory", () => {
     const huge = c("huge:110b", { tools: "native" });
     const r = scoreAssignments(["tester"], [huge], { hardware: { os: "linux", ramGb: 16 } });

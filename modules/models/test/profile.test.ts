@@ -36,6 +36,16 @@ describe("profileFromChannel", () => {
     expect(catalog.price).toEqual({ inPerMTok: 0.25, outPerMTok: 2, source: "catalog" });
   });
 
+  it("a live entry with a window but no price resolves no live price; the catalog price applies", () => {
+    const liveNoPrice: PriceMap = { "gpt-5-mini": { contextTokens: 128000 } };
+    const ref = { channel: "c", model: "gpt-5-mini" };
+    const p = profileFromChannel(cfg("openai"), ref, liveNoPrice);
+    // absent live price = unknown, never 0: the bundled catalog price still applies
+    expect(p.price).toEqual({ inPerMTok: 0.25, outPerMTok: 2, source: "catalog" });
+    // the live window still reaches the profile
+    expect(p.contextTokens).toBe(128000);
+  });
+
   it("derives costBlended and costTier from the resolved price", () => {
     const agent = profileFromChannel(cfg("openai"), { channel: "c", model: UNKNOWN, agent: { price: { inPerMTok: 1, outPerMTok: 1 } } });
     expect(agent.costBlended).toBe(1);

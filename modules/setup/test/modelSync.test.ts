@@ -97,6 +97,14 @@ describe("mintAgent", () => {
     const a = mintAgent({ channel: "c1", model: "m", channelType: "claude-cli", taken: () => false });
     expect(a).toMatchObject({ billing: "reported", costs: true });
   });
+
+  it("mints an unmetered agent when the catalog carries a window but no price", () => {
+    // Live /models entry with context_length but no pricing: the catalog surface drops the
+    // absent price, so the agent is unmetered with no price field — never billed free on a zero.
+    const a = mintAgent({ channel: "c1", model: "m", channelType: "openai-compatible", price: { inPerMTok: undefined, outPerMTok: undefined }, taken: () => false });
+    expect(a.billing).toBe("unmetered");
+    expect(a.price).toBeUndefined();
+  });
 });
 
 describe("applyDecisions", () => {

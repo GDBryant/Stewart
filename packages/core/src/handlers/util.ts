@@ -115,13 +115,18 @@ export function mergeQualified(target: { modelCaps: Record<string, { qualified?:
   caps.qualified = { ...caps.qualified, ...q };
 }
 
-/** Live provider pricing wins over the bundled catalog; either may be absent. */
+/**
+ * Merge, don't shadow: the window always comes from the live list when present; the price from the live list
+ * only when it actually has one (an absent live price is unknown, never free) — otherwise the bundled catalog
+ * price still applies. `source` names the price tier.
+ */
 export async function catalogFor(core: CoreCtx, ch: ManagedChannel, model: string): Promise<(ModelInfo & { source: string }) | undefined> {
   if (!core.priceCache.has(ch.cfg.id)) {
     core.priceCache.set(ch.cfg.id, await ch.priceList().catch(() => undefined));
   }
   const live = core.priceCache.get(ch.cfg.id)?.[model];
-  if (live) return { ...live, source: "live" };
   const info = lookupModelInfo(ch.cfg.type, model);
+  if (live?.inPerMTok !== undefined) return { ...info, ...live, source: "live" };
+  if (live) return { ...info, ...(live.contextTokens !== undefined ? { contextTokens: live.contextTokens } : {}), source: info ? `catalog ${CATALOG_UPDATED}` : "unpriced" };
   return info ? { ...info, source: `catalog ${CATALOG_UPDATED}` } : undefined;
 }

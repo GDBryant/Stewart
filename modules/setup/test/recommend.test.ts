@@ -231,6 +231,29 @@ describe("recommendAssignments candidate pricing", () => {
     expect(r.ok).toBe(true);
     expect(seen).toEqual(["c1:m3", "c1:m2"]);
   });
+
+  it("a context-only priceFor result carries no price and is never ranked free (M5)", async () => {
+    const hosted = loadEffectiveConfig(
+      {
+        "channels.yaml": "version: 1\nitems:\n  - id: c1\n    type: openai-compatible\n    enabled: true\n    modelCaps: { m2: { qualified: { agent: { passed: true, at: 1, version: 2, context: 128000 } } } }\n",
+        "agents.yaml": "version: 1\nitems: []\n",
+        "roles.yaml": "version: 1\nitems:\n  - id: general-worker\n    enabled: true\n",
+      },
+      {},
+      {},
+      { trusted: true },
+    );
+    const r = await recommendAssignments(hosted, managed({ c1: mc(["m2"]) }), {
+      mode: "rules",
+      priceFor: async () => ({ contextTokens: 128000 }), // window without pricing
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.assignments[0]).toMatchObject({ role: "general-worker", model: "m2" });
+      // unknown price is not the free tier (and openai-compatible has no locality "free" reason either)
+      expect(r.assignments[0].reason).not.toContain("free");
+    }
+  });
 });
 
 describe("recommendAssignments channel discovery", () => {

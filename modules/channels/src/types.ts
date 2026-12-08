@@ -36,10 +36,10 @@ export class BusinessPolicyError extends Error {
   }
 }
 
-/** One live /models price-list entry: USD per million tokens, plus the window in tokens when the provider reports one. */
+/** One live /models price-list entry: USD per million tokens, plus the window in tokens when the provider reports one. Absent price = unknown (billing treats it as unmetered); 0 stays a real free price. */
 export interface PriceEntry {
-  inPerMTok: number;
-  outPerMTok: number;
+  inPerMTok?: number;
+  outPerMTok?: number;
   contextTokens?: number;
 }
 

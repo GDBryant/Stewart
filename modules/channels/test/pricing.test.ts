@@ -31,7 +31,8 @@ describe("priceList", () => {
   it("keeps contextTokens even when the entry has a window but no pricing", async () => {
     const { fetcher } = fakeFetcher([{ body: [JSON.stringify({ data: [{ id: "a", context_length: 65536 }] })] }]);
     const ch = new ManagedChannel(new OpenAICompatAdapter({ fetcher }), cfg);
-    expect(await ch.priceList()).toEqual({ a: { inPerMTok: 0, outPerMTok: 0, contextTokens: 65536 } });
+    // No price fields: an absent price is unknown (unmetered), never a zero that billing would read as free.
+    expect(await ch.priceList()).toEqual({ a: { contextTokens: 65536 } });
   });
 
   it("drops contextTokens for non-positive windows, and ignores unknown window fields", async () => {

@@ -8,7 +8,8 @@ export interface ChannelLike {
   modelCaps?: Record<string, Partial<ModelCaps>>;
 }
 
-export type PriceMap = Record<string, { inPerMTok: number; outPerMTok: number; contextTokens?: number }>;
+/** Mirrors `@stewart/channels` `PriceEntry` (absent price = unknown) without importing channels (layering). */
+export type PriceMap = Record<string, { inPerMTok?: number; outPerMTok?: number; contextTokens?: number }>;
 
 export interface ModelProfile {
   channelId: string;
@@ -44,7 +45,9 @@ export function resolveModelProfile(
 /** Same as `resolveModelProfile` when only the channel config is at hand (run paths). */
 function resolvePrice(ref: { channel: string; model: string; agent?: AgentPrice }, live: PriceMap | undefined, channelType: string): ModelProfile["price"] {
   if (ref.agent?.price) return { ...ref.agent.price, source: "agent" };
-  if (live?.[ref.model]) return { inPerMTok: live[ref.model].inPerMTok, outPerMTok: live[ref.model].outPerMTok, source: "live" };
+  // A live entry without a price carries none (absent = unknown, never 0): fall through to the catalog.
+  const lv = live?.[ref.model];
+  if (lv?.inPerMTok !== undefined) return { inPerMTok: lv.inPerMTok, outPerMTok: lv.outPerMTok ?? lv.inPerMTok, source: "live" };
   const info = channelType ? lookupModelInfo(channelType, ref.model) : undefined;
   if (info?.inPerMTok !== undefined) return { inPerMTok: info.inPerMTok, outPerMTok: info.outPerMTok ?? info.inPerMTok, source: "catalog" };
   return undefined;
