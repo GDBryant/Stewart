@@ -75,6 +75,12 @@ describe("code-driven plan", () => {
     expect(fin.status).toBe("done");
     expect(h.events.filter((e) => e.kind === "milestone.started").length).toBe(3);
     expect(h.events.filter((e) => e.kind === "milestone.done").length).toBe(3);
+    const kinds = h.events.map((e) => e.kind);
+    const completed = h.events.find((e) => e.kind === "plan.completed");
+    expect(completed).toMatchObject({ runId: h.events[h.events.length - 1].runId, roleId: expect.any(String) });
+    // plan.completed lands after the last milestone.done, before run.finished
+    expect(kinds.indexOf("plan.completed")).toBeGreaterThan(kinds.lastIndexOf("milestone.done"));
+    expect(kinds.indexOf("plan.completed")).toBeLessThan(kinds.lastIndexOf("run.finished"));
     expect(h.procs.filter((p) => p.argv[0] === "check").length).toBe(1);
     const text = h.files[`/p/.stewart/plans/${sessionId}.md`];
     expect(text).toContain("Status: done");
@@ -179,6 +185,10 @@ describe("code-driven plan", () => {
     expect(fin.error).toContain("milestone M2 failed");
     const failed = h.events.find((e) => e.kind === "milestone.failed") as { milestoneId: string } | undefined;
     expect(failed?.milestoneId).toBe("M2");
+    // Last milestone failed → the plan settled on failure: plan.failed is emitted.
+    const planFailed = h.events.find((e) => e.kind === "plan.failed") as { error: string } | undefined;
+    expect(planFailed).toBeDefined();
+    expect(planFailed!.error).toContain("check two"); // markFailed's raw milestone error (drivePlan adds the "milestone M2 failed:" prefix for the run)
     const summary = await planSummaryOf(h, sessionId);
     expect(summary?.status).toBe("paused");
     expect(summary?.milestones.map((m) => m.status)).toEqual(["done", "failed"]);
@@ -195,9 +205,37 @@ describe("code-driven plan", () => {
     const { sessionId } = await h.svc.send({ text: "build" });
     const fin = (await h.waitFor("run.finished")) as { status: string };
     expect(fin.status).toBe("cancelled");
+    // A cancelled run settles no plan: no plan.completed / plan.failed.
+    expect(h.events.some((e) => e.kind === "plan.completed")).toBe(false);
+    expect(h.events.some((e) => e.kind === "plan.failed")).toBe(false);
     const summary = await planSummaryOf(h, sessionId);
     expect(summary?.status).toBe("paused");
     expect(summary?.milestones.map((m) => m.status)).toEqual(["pending", "pending"]);
+  });
+
+  it("a non-last milestone failure does not emit plan.failed (the plan is still resumable)", async () => {
+    const ms: Ms[] = [
+      { title: "one", check: { files: ["a.ts"] } },
+      { title: "two", check: { command: ["check", "two"] } },
+      { title: "three", check: { files: ["c.ts"] } },
+    ];
+    let h!: Harness;
+    const write = async function* (turn: EngineTurn) {
+      h.files["a.ts"] = "x";
+      turn.transcript.push({ role: "assistant", content: "did it" });
+      yield { kind: "finished", reason: "stop" } as EngineEvent;
+    };
+    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: ms }), write, write]) });
+    h.setProcHandler((argv) => (argv[0] === "check" ? { code: 1 } : { code: 0 }));
+    autoAnswer(h);
+    const { sessionId } = await h.svc.send({ text: "build" });
+    const fin = (await h.waitFor("run.finished")) as { status: string };
+    expect(fin.status).toBe("failed");
+    // M1 (files) passes, M2 (command) fails, M3 stays pending → the plan did not settle.
+    expect(h.events.find((e) => e.kind === "milestone.failed")?.milestoneId).toBe("M2");
+    expect(h.events.some((e) => e.kind === "plan.failed")).toBe(false);
+    const summary = await planSummaryOf(h, sessionId);
+    expect(summary?.milestones.map((m) => m.status)).toEqual(["done", "failed", "pending"]);
   });
 
   it("resume continues at the failed milestone and completes the plan", async () => {
@@ -243,7 +281,7 @@ describe("code-driven plan", () => {
     const res = await h.svc.resume(sessionId);
     expect(res.ok).toBe(true);
     expect(await next).toMatchObject({ status: "done" });
-    expect(h.events.slice(from).map((e) => e.kind)).toEqual(["run.started", "milestone.started", "check.result", "milestone.done", "run.finished"]);
+    expect(h.events.slice(from).map((e) => e.kind)).toEqual(["run.started", "milestone.started", "check.result", "milestone.done", "plan.completed", "run.finished"]);
   });
 
   it("resume without a plan fails fast", async () => {

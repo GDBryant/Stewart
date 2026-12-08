@@ -102,6 +102,10 @@ export const runEventSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("milestone.started"), ...base, milestoneId: z.string(), title: z.string() }),
   z.object({ kind: z.literal("milestone.done"), ...base, milestoneId: z.string() }),
   z.object({ kind: z.literal("milestone.failed"), ...base, milestoneId: z.string(), error: z.string() }),
+  /** The whole plan settled: every milestone done (drivePlan loop exit). */
+  z.object({ kind: z.literal("plan.completed"), ...base }),
+  /** The whole plan settled on failure: a milestone failed and none is left pending. */
+  z.object({ kind: z.literal("plan.failed"), ...base, error: z.string() }),
   z.object({ kind: z.literal("run.escalated"), ...base, from: z.string(), to: z.string(), reason: z.string() }),
   /** Business policy acted on outgoing content. Never carries the matched text. */
   z.object({

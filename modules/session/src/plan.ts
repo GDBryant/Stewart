@@ -160,6 +160,11 @@ export class PlanRunner {
     m.status = "failed";
     st.plan.status = "paused";
     this.d.bus.emit({ kind: "milestone.failed", runId: this.d.runId, roleId: this.d.leadId, milestoneId: m.id, error });
+    // The plan settled on failure (nothing left pending): the webview needs this to archive a
+    // card that ends on a failure — the run.finished safety net only fires on a done run.
+    if (!st.plan.milestones.some((x) => x.status === "pending")) {
+      this.d.bus.emit({ kind: "plan.failed", runId: this.d.runId, roleId: this.d.leadId, error });
+    }
     await this.save();
   }
 

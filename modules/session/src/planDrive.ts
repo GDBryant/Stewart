@@ -65,6 +65,8 @@ export async function drivePlan(w: DriveWork, first: Baseline, io: DriveIO): Pro
     if (!m) {
       st.plan.status = "done";
       await w.plan.save();
+      // The only path into this exit is markDone's continue, so all milestones are done.
+      io.bus.emit({ kind: "plan.completed", runId: w.runId, roleId: w.lead.id });
       return res;
     }
     io.bus.emit({ kind: "milestone.started", runId: w.runId, roleId: w.lead.id, milestoneId: m.id, title: m.title });
