@@ -6,6 +6,22 @@ export function planCardItem(plan: PlanState, seq: number): ChatItem {
   return { id: `plan${seq}`, role: "system", text: "", activity: [], plan };
 }
 
+/** True when every milestone is in a terminal status. */
+export function planSettled(plan: PlanState): boolean {
+  return plan.milestones.length > 0 && plan.milestones.every((m) => m.status === "done" || m.status === "failed");
+}
+
+/** Apply a terminal milestone status; the plan stays active on failure or while milestones remain non-done. */
+export function applyMilestone(plan: PlanState, id: string, status: "done" | "failed"): PlanState {
+  const milestones = plan.milestones.map((m) => (m.id === id ? { ...m, status } : m));
+  return { ...plan, milestones, active: status === "failed" ? plan.active : milestones.some((m) => m.status !== "done") };
+}
+
+/** The plan with its terminal milestones preserved and active=false (a settled card). */
+export function settledPlan(plan: PlanState): PlanState {
+  return { ...plan, active: false, milestones: plan.milestones.map((m) => (m.status === "running" ? { ...m, status: "failed" as const } : m)) };
+}
+
 type Finished = Extract<RunEvent, { kind: "run.finished" }>;
 
 /** One short run-status line from run.finished's outcome. */
@@ -50,4 +66,11 @@ function appendOutcome(items: ChatItem[], ev: Finished, nextSeq: () => number): 
 
 export function finishedItems(items: ChatItem[], ev: Finished, nextSeq: () => number): ChatItem[] {
   return appendOutcome(applyFailure(markRunItem(splitFinal(items, ev.runId), ev), ev, nextSeq), ev, nextSeq);
+}
+
+/** Safety net for a live plan at run end (P2): when the run settled but the live plan is still active
+ *  and all its milestones are terminal, return the finished card to archive — else the same items. */
+export function settlePlanIfFinished(items: ChatItem[], ev: Finished, plan: PlanState | undefined, nextSeq: () => number): ChatItem[] {
+  if (!plan || !plan.active || ev.status !== "done" || !planSettled(plan)) return items;
+  return [...items, planCardItem(settledPlan(plan), nextSeq())];
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "@stewart/protocol";
-import { finishedItems } from "../src/runFinished.js";
-import type { ChatItem } from "../src/stateTypes.js";
+import { applyMilestone, finishedItems, planSettled, settlePlanIfFinished, settledPlan } from "../src/runFinished.js";
+import type { ChatItem, PlanState } from "../src/stateTypes.js";
 
 type Finished = Extract<RunEvent, { kind: "run.finished" }>;
 
@@ -110,5 +110,66 @@ describe("finishedItems", () => {
     expect(items[1].id).toBe("sys1");
     expect(items[1].text).toBe("No files changed");
     expect(s.calls()).toBe(2);
+  });
+});
+
+const ms = (id: string, status: PlanState["milestones"][number]["status"]) => ({ id, title: id, status });
+
+describe("plan settle helpers (P2)", () => {
+  it("planSettled: only true when every milestone is done or failed", () => {
+    expect(planSettled({ active: false, milestones: [ms("a", "done"), ms("b", "failed")] })).toBe(true);
+    expect(planSettled({ active: true, milestones: [ms("a", "done"), ms("b", "running")] })).toBe(false);
+    expect(planSettled({ active: false, milestones: [] })).toBe(false);
+  });
+
+  it("applyMilestone: keeps the plan active on failed or while milestones remain non-done", () => {
+    const plan: PlanState = { active: true, milestones: [ms("m1", "running"), ms("m2", "running")] };
+    expect(applyMilestone(plan, "m1", "failed")).toEqual({
+      active: true,
+      milestones: [ms("m1", "failed"), ms("m2", "running")],
+    });
+    expect(applyMilestone(plan, "m1", "done")).toEqual({
+      active: true,
+      milestones: [ms("m1", "done"), ms("m2", "running")],
+    });
+    const settled = applyMilestone({ ...plan, milestones: [ms("m1", "done"), ms("m2", "running")] }, "m2", "done");
+    expect(settled.active).toBe(false);
+  });
+
+  it("settledPlan: active=false, running milestones treated as failed", () => {
+    const p = settledPlan({ active: true, milestones: [ms("m1", "done"), ms("m2", "running")] });
+    expect(p.active).toBe(false);
+    expect(p.milestones.map((m) => m.status)).toEqual(["done", "failed"]);
+  });
+
+  it("settlePlanIfFinished: archives a live plan only when the run is done and all milestones settled", () => {
+    const s = seq();
+    const plan: PlanState = { active: true, milestones: [ms("m1", "done"), ms("m2", "done")] };
+    const items = settlePlanIfFinished([assistant()], ev({ status: "done" }), plan, s.next);
+    expect(items.length).toBe(2);
+    expect(items[1].plan?.active).toBe(false);
+    expect(items[1].id).toBe("plan0");
+    expect(s.calls()).toBe(1);
+
+    // Same plan but the run failed: untouched.
+    const s2 = seq();
+    const items2 = settlePlanIfFinished([assistant()], ev({ status: "failed" }), plan, s2.next);
+    expect(items2).toEqual([assistant()]);
+    expect(s2.calls()).toBe(0);
+
+    // Pending milestone (resumable): untouched.
+    const s3 = seq();
+    const items3 = settlePlanIfFinished(
+      [assistant()],
+      ev({ status: "done" }),
+      { active: true, milestones: [ms("m1", "done"), ms("m2", "pending")] },
+      s3.next,
+    );
+    expect(items3).toEqual([assistant()]);
+    expect(s3.calls()).toBe(0);
+
+    // No live plan: untouched.
+    const items4 = settlePlanIfFinished([assistant()], ev({ status: "done" }), undefined, () => 0);
+    expect(items4).toEqual([assistant()]);
   });
 });

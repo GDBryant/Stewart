@@ -1,7 +1,7 @@
 import type { RunEvent } from "@stewart/protocol";
 import type { Inbound, SetupProbeSnapshot } from "./bridge.js";
 import type { ActivityEntry, ChatItem, HandlerHost, PlanState, State, TaskRow } from "./stateTypes.js";
-import { finishedItems, planCardItem } from "./runFinished.js";
+import { applyMilestone, finishedItems, planCardItem, settlePlanIfFinished } from "./runFinished.js";
 import { appendDelta, closeSegment } from "./segments.js";
 import { StoreReplies } from "./stateReplies.js";
 
@@ -141,9 +141,19 @@ export class StoreHandlers {
 
   private onMilestoneSet(id: string, status: "done" | "failed"): void {
     const plan = this.state.plan;
-    if (!plan) return;
-    const milestones = plan.milestones.map((m) => (m.id === id ? { ...m, status } : m));
-    const next: PlanState = { ...plan, milestones, active: status === "failed" ? plan.active : milestones.some((m) => m.status !== "done") };
+    if (!plan) {
+      // A terminal milestone event after the live card was already archived (or a second run's card
+      // was discarded) must not be dropped (P2): update the most recent plan card in the transcript.
+      const items = this.state.items;
+      const at = [...items].reverse().findIndex((i) => i.plan !== undefined);
+      if (at === -1) return;
+      const idx = items.length - 1 - at;
+      const card = items[idx]!;
+      const next = applyMilestone(card.plan!, id, status);
+      this.patch({ items: items.map((i, n) => (n === idx ? { ...i, plan: next } : i)) });
+      return;
+    }
+    const next = applyMilestone(plan, id, status);
     if (next.active) return this.patch({ plan: next });
     this.patch({ plan: undefined, items: [...this.state.items, planCardItem(next, this.host.nextItemSeq())] });
   }
@@ -194,6 +204,11 @@ export class StoreHandlers {
 
   private onRunFinished(ev: Extract<RunEvent, { kind: "run.finished" }>): void {
     const items = finishedItems(this.state.items, ev, () => this.host.nextItemSeq());
+    // Safety net (P2): a live plan whose milestones all settled (done/failed) before this run ended
+    // is archived into the transcript instead of staying pinned (covers cores that predate the
+    // plan.completed / plan.failed events). A plan with pending milestones (resumable) is untouched.
+    const settled = settlePlanIfFinished(items, ev, this.state.plan, () => this.host.nextItemSeq());
+    const plan = settled !== items ? undefined : this.state.plan;
     this.pendingTools.clear();
     // A green run supersedes earlier per-task failures: drop the stale "failed" rows (a retry that
     // passed leaves no task event to supersede the old row). A failed/cancelled run keeps settling
@@ -205,7 +220,7 @@ export class StoreHandlers {
           ? { ...t, status: "failed" as const, summary: t.summary ?? (ev.status === "cancelled" ? "cancelled" : "run ended") }
           : t,
       );
-    this.patch({ items, tasks, busyRunId: undefined, lastRunId: ev.runId });
+    this.patch({ items: settled, plan, tasks, busyRunId: undefined, lastRunId: ev.runId });
   }
 }
 
