@@ -98,6 +98,9 @@ export interface PlanState {
   goal?: string;
   active: boolean;
   milestones: PlanMilestone[];
+  /** This plan's generation within the view (bumped on plan.approved); links cards of one plan
+   *  across the archives a resumed run creates. Undefined for cards loaded from history. */
+  gen?: number;
 }
 
 export interface HandlerHost {

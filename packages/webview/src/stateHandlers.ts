@@ -1,7 +1,7 @@
 import type { RunEvent } from "@stewart/protocol";
 import type { Inbound, SetupProbeSnapshot } from "./bridge.js";
 import type { ActivityEntry, ChatItem, HandlerHost, PlanState, State, TaskRow } from "./stateTypes.js";
-import { applyMilestone, finishedItems, planCardItem, settlePlanIfFinished } from "./runFinished.js";
+import { applyMilestone, finishedItems, mergeMilestones, planCardItem, planSettled, settlePlanIfFinished, settledPlan } from "./runFinished.js";
 import { appendDelta, closeSegment } from "./segments.js";
 import { StoreReplies } from "./stateReplies.js";
 
@@ -56,10 +56,12 @@ export class StoreHandlers {
       }),
     "question.withdrawn": (ev) => this.patch({ questions: this.state.questions.filter((q) => q.questionId !== ev.questionId) }),
     "approval.request": (ev) => this.patch({ approvals: [...this.state.approvals, { approvalId: ev.approvalId, runId: ev.runId, tool: ev.tool, args: ev.args, category: ev.category }] }),
-    "plan.approved": () => this.patch({ plan: { active: true, milestones: [] } }),
+    "plan.approved": () => this.patch({ plan: { active: true, milestones: [], gen: ++this.planSeq } }),
     "milestone.started": (ev) => this.onMilestoneStarted(ev),
     "milestone.done": (ev) => this.onMilestoneSet(ev.milestoneId, "done"),
     "milestone.failed": (ev) => this.onMilestoneSet(ev.milestoneId, "failed"),
+    "plan.completed": () => this.onPlanSettled(),
+    "plan.failed": () => this.onPlanSettled(),
     "run.reverted": (ev) =>
       this.patch({
         items: [
@@ -85,6 +87,8 @@ export class StoreHandlers {
     this.replies = new StoreReplies(host);
   }
   private pendingTools = new Map<string, { tool: string; category: string; itemId: string; index: number }>();
+  /** Generation counter for plans approved in this view (see PlanState.gen). */
+  private planSeq = 0;
 
   private get state(): State {
     return this.host.getState();
@@ -133,29 +137,66 @@ export class StoreHandlers {
 
   private onMilestoneStarted(ev: Extract<RunEvent, { kind: "milestone.started" }>): void {
     const ms = this.state.plan?.milestones ?? [];
+    const gen = this.state.plan?.gen;
     const next = ms.some((m) => m.id === ev.milestoneId)
       ? ms.map((m) => (m.id === ev.milestoneId ? { ...m, status: "running" as const } : m))
       : [...ms, { id: ev.milestoneId, title: ev.title, status: "running" as const }];
-    this.patch({ plan: { active: true, milestones: next } });
+    this.patch({ plan: { active: true, milestones: next, ...(gen !== undefined ? { gen } : {}) } });
   }
 
   private onMilestoneSet(id: string, status: "done" | "failed"): void {
     const plan = this.state.plan;
     if (!plan) {
-      // A terminal milestone event after the live card was already archived (or a second run's card
-      // was discarded) must not be dropped (P2): update the most recent plan card in the transcript.
+      // A terminal milestone event after the card was settled (plan.* / run.finished) must not be
+      // dropped (P2): update the most recent plan card in the transcript.
       const items = this.state.items;
       const at = [...items].reverse().findIndex((i) => i.plan !== undefined);
       if (at === -1) return;
       const idx = items.length - 1 - at;
       const card = items[idx]!;
-      const next = applyMilestone(card.plan!, id, status);
-      this.patch({ items: items.map((i, n) => (n === idx ? { ...i, plan: next } : i)) });
+      this.patch({ items: items.map((i, n) => (n === idx ? { ...i, plan: applyMilestone(i.plan!, id, status) } : i)) });
       return;
     }
-    const next = applyMilestone(plan, id, status);
-    if (next.active) return this.patch({ plan: next });
-    this.patch({ plan: undefined, items: [...this.state.items, planCardItem(next, this.host.nextItemSeq())] });
+    // Update the live card in place. It does NOT archive here: archiving happens only on the
+    // plan.completed / plan.failed events or the run.finished net. Archiving on "last KNOWN
+    // milestone done" is wrong — on a resume the live card doesn't yet hold the later milestones,
+    // so M1-done-first would archive prematurely and orphan the rest (the stuck-card ghost).
+    this.patch({ plan: { ...applyMilestone(plan, id, status), active: true } });
+  }
+
+  /** Plan settled (P1 event): exactly one settled card per plan, however many cards the milestone
+   *  events left behind (a resumed run re-drives after the earlier run's card was archived, so one
+   *  plan can span several cards). Same-plan cards are linked by `gen`; cards loaded from history
+   *  carry no gen and are never merged. This merges the plan's cards' milestone statuses (last
+   *  write wins per id) into one settled card and drops the rest; a duplicate event is a no-op
+   *  because the merged card no longer matches its own gen. `plan.failed` is the only archiver
+   *  for a plan that ends on a failed last milestone (the run.finished net fires on done runs
+   *  only). */
+  private onPlanSettled(): void {
+    const plan = this.state.plan;
+    const items = this.state.items;
+    // "Ours" = this plan's cards. Cards carry no gen when they came from history or from the
+    // run.finished net (which archives state.plan before the gen existed) — those are treated as
+    // this plan's; a card of another generation is a different plan's and stays untouched.
+    const mine = (p: PlanState | undefined): p is PlanState =>
+      !!p && (plan ? p.gen === undefined || p.gen === plan.gen : !p.active || !planSettled(p));
+    const atLive = [...items].reverse().findIndex((i) => i.plan !== undefined && mine(i.plan) && i.plan!.active);
+    const live = atLive === -1 ? -1 : items.length - 1 - atLive;
+    if (live === -1 && !(plan && plan.milestones.length > 0)) return; // duplicate / stale event
+    // The settled card lands on this plan's most recent card (a net archive, a milestone archive,
+    // or the live card if it somehow sits in the items).
+    const atCard = [...items].reverse().findIndex((i) => i.plan !== undefined && mine(i.plan));
+    const idx = live !== -1 ? live : atCard === -1 ? -1 : items.length - 1 - atCard;
+    const merged = mergeMilestones([plan, ...items.map((i) => i.plan)].filter(mine));
+    const settled: PlanState = {
+      goal: merged.goal ?? plan?.goal,
+      active: false,
+      milestones: merged.milestones.map((m) => (m.status === "running" ? { ...m, status: "failed" as const } : m)),
+      ...(plan?.gen !== undefined ? { gen: plan.gen } : {}),
+    };
+    const next = idx === -1 ? [...items, planCardItem(settled, this.host.nextItemSeq())] : items.map((i, n) => (n === idx ? { ...i, plan: settled } : i));
+    // Drop this plan's other cards; cards of other plans (different gen / history cards) stay.
+    this.patch({ plan: undefined, items: next.filter((i) => !(i.plan && i.plan !== settled && mine(i.plan))) });
   }
 
   private onTaskEvent(ev: Extract<RunEvent, { kind: `task.${string}` }>): void {

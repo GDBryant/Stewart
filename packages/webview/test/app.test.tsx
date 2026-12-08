@@ -541,7 +541,7 @@ describe("chat.cleared", () => {
         type: "history.messages",
         sessionId: "s1",
         messages: [{ role: "user", content: "earlier" }],
-        plan: { goal: "g", active: true, milestones: [{ id: "m1", title: "t", status: "done", checkpoint: "c1" }] },
+        plan: { goal: "g", active: true, milestones: [{ id: "m1", title: "t", status: "done", checkpoint: "c1" }, { id: "m2", title: "t2", status: "pending" }] },
       }),
     );
     act(() => {
@@ -555,7 +555,10 @@ describe("chat.cleared", () => {
     expect(store.state.busyRunId).toBe("r1");
     expect(store.state.tasks).toHaveLength(1);
     expect(store.state.items.length).toBeGreaterThan(0);
+    // P3: a settled plan (all milestones done) loads as a transcript card, not a live one; a
+    // resumable plan (a pending milestone) still loads live.
     expect(store.state.plan?.active).toBe(true);
+    expect(store.state.plan?.milestones).toHaveLength(2);
     expect(store.state.questions).toHaveLength(1);
     expect(store.state.approvals).toHaveLength(1);
 

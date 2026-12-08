@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RunEvent } from "@stewart/protocol";
-import { applyMilestone, finishedItems, planSettled, settlePlanIfFinished, settledPlan } from "../src/runFinished.js";
+import { applyMilestone, finishedItems, mergeMilestones, planSettled, settlePlanIfFinished, settledPlan } from "../src/runFinished.js";
 import type { ChatItem, PlanState } from "../src/stateTypes.js";
 
 type Finished = Extract<RunEvent, { kind: "run.finished" }>;
@@ -171,5 +171,18 @@ describe("plan settle helpers (P2)", () => {
     // No live plan: untouched.
     const items4 = settlePlanIfFinished([assistant()], ev({ status: "done" }), undefined, () => 0);
     expect(items4).toEqual([assistant()]);
+  });
+
+  it("mergeMilestones: first-seen order, last write wins per id (one plan spanning cards)", () => {
+    const a: PlanState = { goal: "g", active: true, milestones: [ms("M1", "done"), ms("M2", "running")] };
+    const b: PlanState = { goal: "g", active: true, milestones: [ms("M2", "failed"), ms("M3", "done")] };
+    const merged = mergeMilestones([a, b]);
+    expect(merged.milestones.map((m) => [m.id, m.status])).toEqual([
+      ["M1", "done"],
+      ["M2", "failed"],
+      ["M3", "done"],
+    ]);
+    expect(merged.goal).toBe("g");
+    expect(merged.active).toBe(false);
   });
 });

@@ -22,6 +22,22 @@ export function settledPlan(plan: PlanState): PlanState {
   return { ...plan, active: false, milestones: plan.milestones.map((m) => (m.status === "running" ? { ...m, status: "failed" as const } : m)) };
 }
 
+/**
+ * Merge the milestone rows of several plan cards (one plan's events can span an archived card from
+ * an earlier run and the live card of the resumed run): first-seen order, last write wins per id.
+ */
+export function mergeMilestones(plans: PlanState[]): PlanState {
+  const byId = new Map<string, PlanState["milestones"][number]>();
+  let goal: string | undefined;
+  for (const p of plans) {
+    goal = goal ?? p.goal;
+    for (const m of p.milestones) byId.set(m.id, m);
+  }
+  return { goal, active: false, milestones: [...byId.values()] };
+}
+
+
+
 type Finished = Extract<RunEvent, { kind: "run.finished" }>;
 
 /** One short run-status line from run.finished's outcome. */
@@ -72,5 +88,5 @@ export function finishedItems(items: ChatItem[], ev: Finished, nextSeq: () => nu
  *  and all its milestones are terminal, return the finished card to archive — else the same items. */
 export function settlePlanIfFinished(items: ChatItem[], ev: Finished, plan: PlanState | undefined, nextSeq: () => number): ChatItem[] {
   if (!plan || !plan.active || ev.status !== "done" || !planSettled(plan)) return items;
-  return [...items, planCardItem(settledPlan(plan), nextSeq())];
+  return [...items, planCardItem({ ...settledPlan(plan), ...(plan.gen !== undefined ? { gen: plan.gen } : {}) }, nextSeq())];
 }

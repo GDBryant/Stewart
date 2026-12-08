@@ -112,11 +112,12 @@ describe("plan card settle (P2)", () => {
     const { bridge, store } = mk();
     act(() => {
       startPlan(bridge);
-      // m1 done first, then m2 done — the last non-done milestone — archives the card.
       bridge.inbound(ev("milestone.done", { milestoneId: "m1" }));
       bridge.inbound(ev("milestone.done", { milestoneId: "m2" }));
+      // The card settles on the run finishing (or plan.completed), not on the last milestone.
+      bridge.inbound(ev("run.finished", { status: "done" }));
     });
-    // The live card is already archived.
+    // The live card is archived by the run.finished net.
     expect(store.state.plan).toBeUndefined();
     expect(store.state.items.some((i) => i.plan)).toBe(true);
 
