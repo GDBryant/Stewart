@@ -3,7 +3,9 @@
 import { NOT_ANSWERED_CANCELLED, type Tool, type ToolExecCtx } from "@stewart/tools";
 import { questionPrompt, type Interaction } from "@stewart/interaction";
 import { errorMessage, type Json, type ToolCall } from "@stewart/kernel";
-import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, resolvedCreateIssueType, unfillableRequiredFields, updateIssueDescription, updateIssueSummary } from "./jira.js";
+import { resolveAssigneeId } from "./assignee.js";
+import { resolveCreateIssueType } from "./createmeta.js";
+import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, transitionIssue, createIssue, getIssueDescription, getIssueSummary, updateIssueDescription, updateIssueSummary } from "./jira.js";
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
@@ -480,9 +482,10 @@ function createIssueArgs(args: Record<string, unknown>): { project: string; summ
   };
 }
 
-/** Preflight the issue type then POST the create — fail-fast (ASD-8): the POST happens only with a
- *  resolved creatable type. Any preflight failure (404/403/500/no creatable types, or a type whose
- *  required fields the tool cannot supply) throws with the server's own text; no degrade-and-POST. */
+/** Resolve the issue type (always set, ASD-8 follow-up) then POST the create. The type comes from the project's
+ *  createmeta list; when that list is unreadable it falls back to Bug (text mentions "bug") else Story and
+ *  the POST proceeds. A named type the project lacks, or a required field the tool cannot supply, throws
+ *  before any POST. */
 async function createIssueNow(
   deps: AtlassianToolDeps,
   o: { project: string; summary: string; description?: string; issuetype?: string; assignee?: string; site: string },
@@ -491,20 +494,20 @@ async function createIssueNow(
   const { client } = resolveClient(deps, o.site);
   let resolved;
   try {
-    resolved = await resolvedCreateIssueType(client, o.project, o.issuetype, signal);
+    resolved = await resolveCreateIssueType(client, o.project, { issuetype: o.issuetype, text: `${o.summary}\n${o.description ?? ""}` }, signal);
   } catch (e) {
-    throw new Error(`Issue-type preflight failed for project ${o.project}: ${formatAtlassianError(e)} No issue was created.`);
+    throw new Error(`Issue-type check failed for project ${o.project}: ${formatAtlassianError(e)} No issue was created.`);
   }
-  const unfillable = unfillableRequiredFields(resolved.requiredFields);
-  if (unfillable.length) {
-    throw new Error(`project ${o.project} requires the field(s) ${unfillable.join(", ")} for issue type '${resolved.issuetype}', which jira_create_issue cannot supply. No issue was created.`);
+  if (resolved.unfillable.length) {
+    throw new Error(`project ${o.project} requires the field(s) ${resolved.unfillable.join(", ")} for issue type '${resolved.issuetype}', which jira_create_issue cannot supply. No issue was created.`);
   }
+  const assigneeId = o.assignee?.trim() ? await resolveAssigneeId(client, o.project, o.assignee, signal) : undefined;
   const r = await createIssue(client, {
     project: o.project,
     summary: o.summary,
     ...(o.description !== undefined ? { description: o.description } : {}),
     issuetype: resolved.issuetype,
-    ...(o.assignee ? { assignee: o.assignee } : {}),
+    ...(assigneeId ? { assigneeId } : {}),
   }, signal);
   return `Created ${r.key}: ${r.url}`;
 }
@@ -521,15 +524,15 @@ function jiraCreateIssueTool(deps: AtlassianToolDeps): Tool {
   return {
     spec: {
       name: "jira_create_issue",
-      description: "Create a Jira issue in a project. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. Only call this when the user asked to create that specific ticket. Fails fast (no issue is created) when the project's createmeta preflight fails or the chosen issue type needs fields this tool cannot supply.",
+      description: "Create a Jira issue in a project. description is markdown (headings, bold/italic/code, links, lists, fenced code, tables); unknown syntax becomes plain text. Only call this when the user asked to create that specific ticket. An issuetype is always sent: the project's own type list is read first; if it cannot be read, Story is used (Bug when the summary/description mentions \"bug\"). Fails (no issue is created) when a named type is not in the project's list or the type needs fields this tool cannot supply.",
       parameters: {
         type: "object",
         properties: {
           project: { type: "string", description: "The project key, e.g. ASD." },
           summary: { type: "string", description: "The issue summary (title)." },
           description: { type: "string", description: "Optional issue description in markdown." },
-          issuetype: { type: "string", description: "Optional issue type name, chosen by the kind of work: Story for features (the default when omitted), Bug for defect reports, Task for small work, Epic for a large task with possible sub-tasks only. Must be a type the project's createmeta exposes; an unsupported name fails with the valid list and no issue is created." },
-          assignee: { type: "string", description: "Optional assignee display name." },
+          issuetype: { type: "string", description: "Optional issue type name, chosen by the kind of work: Story for features, Bug for defect reports, Task for small work, Epic for a large task with possible sub-tasks only. When omitted: Bug if the text mentions \"bug\", else Story. A name the project does not offer fails with the valid list and no issue is created." },
+          assignee: { type: "string", description: "Optional assignee: display name, email or accountId. Resolved to an accountId among the project's assignable users; an ambiguous or unknown name fails with no issue created." },
           site: { type: "string", description: "Optional site host to use when several are connected." },
         },
         required: ["project", "summary"],

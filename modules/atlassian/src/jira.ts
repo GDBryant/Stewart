@@ -123,76 +123,15 @@ export async function addComment(client: AtlassianClient, key: string, text: str
   return { id: String(r.id ?? "") };
 }
 
-/** One creatable issue type with the fields the create endpoint declares `required` for it. */
-export interface JiraCreateMetaType { name: string; requiredFields: string[] }
-
-/** Result of GET /rest/api/3/issue/createmeta/{project}?expand=projects.issuetypes.fields — the create preflight (M7, ASD-8). */
-export interface JiraProjectMeta {
-  key: string;
-  /** Issue types available for create on this project (in server order), each with its required create fields. */
-  issueTypes: JiraCreateMetaType[];
-}
-
-function requiredFieldNames(fields: Record<string, Array<Record<string, unknown>>>): string[] {
-  return Object.values(fields).flat().filter((f) => f?.required === true).map((f) => String(f?.name ?? ""));
-}
-
-/** GET the create schema for a project. A 404 (project absent or no create permission) surfaces as NotFound. */
-export async function getProjectMeta(client: AtlassianClient, projectKey: string, signal?: AbortSignal): Promise<JiraProjectMeta> {
-  const k = projectKey.trim().toUpperCase();
-  const raw = await client.getJson<Record<string, unknown>>(`/rest/api/3/issue/createmeta/${enc(k)}?expand=projects.issuetypes.fields`, signal);
-  const projects = raw["projects"] as Array<Record<string, unknown>> | undefined;
-  const itList = (projects?.[0]?.["issueTypes"] as Array<Record<string, unknown>> | undefined) ?? [];
-  const types = itList.filter((t) => t["id"] !== null);
-  return {
-    key: k,
-    issueTypes: types.map((t) => ({ name: String(t["name"] ?? ""), requiredFields: requiredFieldNames((t["fields"] ?? {}) as Record<string, Array<Record<string, unknown>>>) })),
-  };
-}
-
 export interface CreateIssueReq {
   project: string;
   summary: string;
   /** Markdown subset (adf-md) converted to an ADF body; omitted when not provided. */
   description?: string;
-  /** Issue-type name, e.g. "Story". */
-  issuetype?: string;
-  assignee?: string;
-}
-
-export interface ResolvedCreateIssueType {
-  /** The server-spelled creatable issue-type name to POST. */
+  /** Issue-type name, e.g. "Story". Required: every create carries an issuetype (ASD-8 follow-up). */
   issuetype: string;
-  /** Fields the create endpoint declares `required` for the chosen type (e.g. "summary"). */
-  requiredFields: string[];
-}
-
-/** Fields the `jira_create_issue` tool can supply: summary always; description and assignee when provided. */
-export const CREATE_TOOL_SUPPLIED_FIELDS = ["summary", "description", "assignee"];
-
-/** Preflight (M7, fail-fast ASD-8): fetch the project's create schema and fix the issue type before the POST.
- *  A valid server-declared name is kept as server-spelled; an absent one defaults to "Story" when creatable
- *  — createmeta exposes no project-level default type, so a project without Story falls back to its first
- *  creatable type (documented interpretation of the ticket AC). An invalid name throws an actionable error
- *  listing the valid types (no POST happens for that). */
-export async function resolvedCreateIssueType(client: AtlassianClient, projectKey: string, issuetype: string | undefined, signal?: AbortSignal): Promise<ResolvedCreateIssueType> {
-  const meta = await getProjectMeta(client, projectKey, signal);
-  if (!meta.issueTypes.length) {
-    throw new AtlassianError("Upstream", `project ${meta.key} exposes no creatable issue types; check the project key before retrying`, { status: 404 });
-  }
-  const find = (n: string) => meta.issueTypes.find((t) => t.name.toLowerCase() === n.toLowerCase());
-  const wanted = issuetype?.trim();
-  const chosen = wanted ? find(wanted) : (find("Story") ?? meta.issueTypes[0]!);
-  if (!chosen) {
-    throw new AtlassianError("Upstream", `issuetype '${wanted}' is not available for project ${meta.key}. Valid types: ${meta.issueTypes.map((t) => t.name).join(", ")}.`, { status: 400 });
-  }
-  return { issuetype: chosen.name, requiredFields: chosen.requiredFields };
-}
-
-/** Fail-fast before the POST: required create fields the tool cannot supply (ASD-8) — e.g. a project that
- *  requires a customfield or component. Returns the unfillable field names (empty when the type is creatable). */
-export function unfillableRequiredFields(required: string[]): string[] {
-  return required.filter((f) => f.trim() !== "" && !CREATE_TOOL_SUPPLIED_FIELDS.some((s) => s.toLowerCase() === f.trim().toLowerCase()));
+  /** Jira Cloud accountId (resolve names with resolveAssigneeId first). */
+  assigneeId?: string;
 }
 
 export async function createIssue(client: AtlassianClient, req: CreateIssueReq, signal?: AbortSignal): Promise<{ id: string; key: string; url: string }> {
@@ -201,8 +140,8 @@ export async function createIssue(client: AtlassianClient, req: CreateIssueReq, 
     summary: req.summary,
   };
   if (req.description !== undefined && req.description.trim() !== "") fields["description"] = markdownToAdf(req.description);
-  if (req.issuetype !== undefined && req.issuetype.trim() !== "") fields["issuetype"] = { name: req.issuetype.trim() };
-  if (req.assignee !== undefined && req.assignee.trim() !== "") fields["assignee"] = { name: req.assignee.trim() };
+  fields["issuetype"] = { name: req.issuetype.trim() };
+  if (req.assigneeId !== undefined && req.assigneeId.trim() !== "") fields["assignee"] = { accountId: req.assigneeId.trim() };
   const r = await client.postJson<{ id?: unknown; key?: unknown }>(
     "/rest/api/3/issue", { fields }, { signal },
   );

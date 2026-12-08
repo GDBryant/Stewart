@@ -36,7 +36,7 @@ describe("createIssue", () => {
       summary: "A new ticket",
       description: "# Title\n\n**bold**",
       issuetype: "Story",
-      assignee: "Example User",
+      assigneeId: "712020:cd54ab6b-753a-42b4-9cc4-07983dda13ef",
     });
     expect(r).toEqual({ id: "62113", key: "ASD-12", url: `${SITE}/browse/ASD-12` });
     expect(calls[0]!.method).toBe("POST");
@@ -46,29 +46,29 @@ describe("createIssue", () => {
       summary: "A new ticket",
       description: markdownToAdf("# Title\n\n**bold**"),
       issuetype: { name: "Story" },
-      assignee: { name: "Example User" },
+      assignee: { accountId: "712020:cd54ab6b-753a-42b4-9cc4-07983dda13ef" },
     });
   });
 
-  it("omits description/issuetype/assignee when not provided", async () => {
+  it("omits description/assignee when not provided but always sends issuetype", async () => {
     const calls: { url: string; body?: string }[] = [];
     const c = client(route({ [`${SITE}/rest/api/3/issue`]: fx("jira-issue-create-201.json") }, calls));
-    await createIssue(c, { project: "ASD", summary: "Minimal" });
+    await createIssue(c, { project: "ASD", summary: "Minimal", issuetype: "Story" });
     const sent = JSON.parse(calls[0]!.body!) as { fields: Record<string, unknown> };
-    expect(sent.fields).toEqual({ project: { key: "ASD" }, summary: "Minimal" });
+    expect(sent.fields).toEqual({ project: { key: "ASD" }, summary: "Minimal", issuetype: { name: "Story" } });
   });
 
   it("treats a whitespace-only description as absent", async () => {
     const calls: { url: string; body?: string }[] = [];
     const c = client(route({ [`${SITE}/rest/api/3/issue`]: fx("jira-issue-create-201.json") }, calls));
-    await createIssue(c, { project: "ASD", summary: "S", description: "   " });
+    await createIssue(c, { project: "ASD", summary: "S", issuetype: "Story", description: "   " });
     const sent = JSON.parse(calls[0]!.body!) as { fields: Record<string, unknown> };
     expect(sent.fields).not.toHaveProperty("description");
   });
 
   it("surfaces the 400 detail when the project is missing", async () => {
     const fetch: Fetcher = async () => ({ status: 400, headers: {}, body: streamOf([fx("jira-error-create-missing-project.json")]) });
-    const e = await createIssue(client(fetch), { project: "", summary: "S" }).catch((x) => x);
+    const e = await createIssue(client(fetch), { project: "", summary: "S", issuetype: "Story" }).catch((x) => x);
     expect(e.code).toBe("Upstream");
     expect(e.message).toContain("required fields are not set");
   });

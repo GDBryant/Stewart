@@ -35,22 +35,25 @@ export {
   getIssue,
   getIssueDescription,
   getIssueSummary,
-  getProjectMeta,
   getTransitions,
   myself,
   requireJql,
-  resolvedCreateIssueType,
   searchIssues,
   transitionIssue,
-  unfillableRequiredFields,
   updateIssueDescription,
   updateIssueSummary,
   type CreateIssueReq,
   type IssueDescription,
-  type JiraCreateMetaType,
-  type JiraProjectMeta,
-  type ResolvedCreateIssueType,
 } from "./jira.js";
+export { resolveAssigneeId } from "./assignee.js";
+export {
+  inferIssueType,
+  listCreatableTypes,
+  resolveCreateIssueType,
+  unfillableFields,
+  type CreatableType,
+  type ResolvedCreateIssueType,
+} from "./createmeta.js";
 export {
   AtlassianCredentials,
   type CredentialsDeps,
