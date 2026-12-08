@@ -103,6 +103,9 @@ export class PlanRunner {
   async resumePlan(): Promise<Plan | undefined> {
     const st = await this.load();
     if (!st || st.plan.status === "done") return undefined;
+    // A stale-`paused` plan with nothing left pending is settled: resuming would re-activate it
+    // with zero work (mirrors Session.resume's refusal).
+    if (st.plan.milestones.length > 0 && !st.plan.milestones.some((m) => m.status === "pending")) return undefined;
     const m = currentMilestone(st.plan);
     if (m?.status === "failed") m.status = "pending";
     st.plan.status = "active";

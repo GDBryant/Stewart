@@ -239,37 +239,75 @@ describe("code-driven plan", () => {
   });
 
   it("resume continues at the failed milestone and completes the plan", async () => {
+    // Three milestones so a failed middle one leaves a pending one: the plan stays resumable.
+    const ms: Ms[] = [
+      { title: "one", check: { files: ["a.ts"] } },
+      { title: "two", detail: "make b", check: { command: ["check", "two"] } },
+      { title: "three", check: { files: ["c.ts"] } },
+    ];
     let h!: Harness;
-    const write = async function* (turn: EngineTurn) {
-      h.files["a.ts"] = "x";
+    const step = (w: Record<string, string>) => async function* (turn: EngineTurn) {
+      for (const [p, c] of Object.entries(w)) h.files[p] = c;
       turn.transcript.push({ role: "assistant", content: "did it" });
       yield { kind: "finished", reason: "stop" } as EngineEvent;
     };
-    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: TWO_MS }), write, write, write]) });
+    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: ms }), step({ "a.ts": "x" }), step({ "b.ts": "x" }), step({ "b.ts": "y" }), step({ "c.ts": "x" })]) });
     let calls = 0;
     h.setProcHandler((argv) => ({ code: argv[0] === "check" ? (calls++ === 0 ? 1 : 0) : 1 }));
     autoAnswer(h);
     const { sessionId } = await h.svc.send({ text: "build" });
     const fin = (await h.waitFor("run.finished")) as { status: string };
     expect(fin.status).toBe("failed");
+    const summary = await planSummaryOf(h, sessionId);
+    expect(summary?.milestones.map((m) => m.status)).toEqual(["done", "failed", "pending"]);
     const started = h.waitFor("run.started");
     const res = await h.svc.resume(sessionId);
     expect(res.ok).toBe(true);
     expect(await started).toMatchObject({ title: "Resume plan: g" });
     const fin2 = (await h.waitFor("run.finished")) as { status: string };
     expect(fin2.status).toBe("done");
-    const summary = await planSummaryOf(h, sessionId);
-    expect(summary?.status).toBe("done");
+    const after = await planSummaryOf(h, sessionId);
+    expect(after?.status).toBe("done");
   });
 
-  it("resume event sequence", async () => {
+  it("resume refuses a stale-`paused` plan whose every milestone is terminal (settled)", async () => {
+    // TWO_MS: M1 (files) passes, M2 (command) fails — the last milestone — and pauses.
     let h!: Harness;
     const write = async function* (turn: EngineTurn) {
       h.files["a.ts"] = "x";
       turn.transcript.push({ role: "assistant", content: "did it" });
       yield { kind: "finished", reason: "stop" } as EngineEvent;
     };
-    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: TWO_MS }), write, write, write]) });
+    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: TWO_MS }), write, write]) });
+    h.setProcHandler((argv) => (argv[0] === "check" ? { code: 1 } : { code: 0 }));
+    autoAnswer(h);
+    const { sessionId } = await h.svc.send({ text: "build" });
+    const fin = (await h.waitFor("run.finished")) as { status: string };
+    expect(fin.status).toBe("failed");
+    const summary = await planSummaryOf(h, sessionId);
+    expect(summary?.status).toBe("paused");
+    expect(summary?.milestones.map((m) => m.status)).toEqual(["done", "failed"]);
+    // No milestone is pending: the plan is settled even though its stored status is paused.
+    const res = await h.svc.resume(sessionId);
+    expect(res.ok).toBe(false);
+    expect(res.reason).toBe("plan already settled");
+  });
+
+  it("resume event sequence", async () => {
+    // Three milestones: M2 (command) fails first, M3 stays pending → the plan is resumable and
+    // the resume run drives M2 then M3.
+    const ms: Ms[] = [
+      { title: "one", check: { files: ["a.ts"] } },
+      { title: "two", check: { command: ["check", "two"] } },
+      { title: "three", check: { files: ["c.ts"] } },
+    ];
+    let h!: Harness;
+    const step = (w: Record<string, string>) => async function* (turn: EngineTurn) {
+      for (const [p, c] of Object.entries(w)) h.files[p] = c;
+      turn.transcript.push({ role: "assistant", content: "did it" });
+      yield { kind: "finished", reason: "stop" } as EngineEvent;
+    };
+    h = harness({ engine: scriptedEngine([planStep({ goal: "g", milestones: ms }), step({ "a.ts": "x" }), step({ "b.ts": "x" }), step({ "b.ts": "y" }), step({ "c.ts": "x" })]) });
     let calls = 0;
     h.setProcHandler((argv) => ({ code: argv[0] === "check" ? (calls++ === 0 ? 1 : 0) : 1 }));
     autoAnswer(h);
@@ -281,7 +319,12 @@ describe("code-driven plan", () => {
     const res = await h.svc.resume(sessionId);
     expect(res.ok).toBe(true);
     expect(await next).toMatchObject({ status: "done" });
-    expect(h.events.slice(from).map((e) => e.kind)).toEqual(["run.started", "milestone.started", "check.result", "milestone.done", "plan.completed", "run.finished"]);
+    expect(h.events.slice(from).map((e) => e.kind)).toEqual([
+      "run.started",
+      "milestone.started", "check.result", "milestone.done",
+      "milestone.started", "check.result", "milestone.done",
+      "plan.completed", "run.finished",
+    ]);
   });
 
   it("resume without a plan fails fast", async () => {

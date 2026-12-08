@@ -208,8 +208,11 @@ export class SessionService {
 
   /** Start a run resuming a paused/failed plan: the driver continues at the first not-done milestone. */
   async resume(sessionId: string): Promise<{ runId?: string; ok?: boolean; reason?: string }> {
-    const st = (await planSummary(this.deps, sessionId)) as { status?: string } | undefined;
+    const st = (await planSummary(this.deps, sessionId)) as { status?: string; milestones?: { status: string }[] } | undefined;
     if (!st || st.status === "done") return { ok: false, reason: "no active plan for this session" };
+    // Defense in depth: a stale-`paused` plan whose every milestone is terminal is settled — the
+    // UI no longer offers Resume for it, and the API must agree.
+    if (st.milestones?.length && !st.milestones.some((m) => m.status === "pending")) return { ok: false, reason: "plan already settled" };
     const runId = this.deps.ids.next("run");
     const rs = newRunState();
     this.active.set(runId, rs);
