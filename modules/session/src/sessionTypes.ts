@@ -25,6 +25,7 @@ export interface SessionDeps {
   engineFor?: (channelType: string) => Engine;
   /** Lead-only Atlassian tools (M3); absent → no Atlassian tools (child runs are read-only and never get them). */
   atlassian?: (ctx: AtlassianCtx) => Tool[];
+  onSessionDeleted?: (sessionId: string) => void;
 }
 
 export interface SendRequest {

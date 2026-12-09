@@ -8,16 +8,9 @@ export const POLICY_FAIL = "business_policy:";
 
 export const policyFailed = (error: string | undefined): boolean => error?.startsWith(POLICY_FAIL) === true;
 
-/** `Continue` answers for Claude CLI channels, by lead session + channel. Memory only: reset when core restarts. */
-const continued = new Set<string>();
-
-export function resetPolicyAnswers(): void {
-  continued.clear();
-}
-
 export interface GateCtx {
   spec: { runId: string; sessionId: string; role: { id: string }; interactive: boolean; run: { controller: AbortController } };
-  deps: { bus: { emit(ev: RunEvent): void }; interaction?: Interaction };
+  deps: { bus: { emit(ev: RunEvent): void }; interaction?: Interaction; policyAnswers: Set<string> };
 }
 
 function refusal(channel: string): string {
@@ -34,9 +27,9 @@ export async function cliPolicyGate(c: GateCtx, channel: ManagedChannel): Promis
   if (channel.cfg.type !== "claude-cli" || !rules.length) return undefined;
   const id = channel.cfg.id;
   const key = `${c.spec.sessionId.split("/")[0]}|${id}`;
-  if (continued.has(key)) return undefined;
+  if (c.deps.policyAnswers.has(key)) return undefined;
   if (c.spec.interactive && c.deps.interaction && (await asked(c, id))) {
-    continued.add(key);
+    c.deps.policyAnswers.add(key);
     return undefined;
   }
   for (const rule of rules) c.deps.bus.emit({ kind: "policy.notice", runId: c.spec.runId, roleId: c.spec.role.id, channel: id, rule, action: "refused", where: "system", msgIndex: 0 });

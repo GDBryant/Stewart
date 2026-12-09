@@ -64,7 +64,7 @@ export interface Harness {
   diffShows: ReturnType<typeof fakeHost>["diffShows"];
 }
 
-export function harness(over: { config?: EffectiveConfig; channel?: ManagedChannel; channelFor?: (id: string) => ManagedChannel; engine?: Engine; engineFor?: (type: string) => Engine; files?: Record<string, string>; atlassian?: SessionDeps["atlassian"] } = {}): Harness {
+export function harness(over: { config?: EffectiveConfig; channel?: ManagedChannel; channelFor?: (id: string) => ManagedChannel; engine?: Engine; engineFor?: (type: string) => Engine; files?: Record<string, string>; atlassian?: SessionDeps["atlassian"]; onSessionDeleted?: SessionDeps["onSessionDeleted"] } = {}): Harness {
   const { host, files, setProcHandler, procs, diffShows } = fakeHost(over.files ?? {});
   const events: RunEvent[] = [];
   const waiters: { kind: string; res: (e: RunEvent) => void }[] = [];
@@ -91,6 +91,7 @@ export function harness(over: { config?: EffectiveConfig; channel?: ManagedChann
     config: () => config,
     engineFor: over.engineFor ?? (over.engine ? () => over.engine! : undefined),
     atlassian: over.atlassian,
+    onSessionDeleted: over.onSessionDeleted,
   };
   const svc = new SessionService(deps);
   const waitFor = (kind: RunEvent["kind"], timeoutMs = 2000): Promise<RunEvent> => {

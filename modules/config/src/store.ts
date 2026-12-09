@@ -14,12 +14,16 @@ export function hashContent(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
+const MAX_TRACKED = 256;
+
 /** Tracks content hashes written by Stewart so file-watcher echoes are suppressed. */
 export class SelfWriteGuard {
   private hashes = new Map<string, string>();
 
   recordWrite(file: string, content: string): void {
+    this.hashes.delete(file);
     this.hashes.set(file, hashContent(content));
+    while (this.hashes.size > MAX_TRACKED) this.hashes.delete(this.hashes.keys().next().value!);
   }
 
   recordDelete(file: string): void {

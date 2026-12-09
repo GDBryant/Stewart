@@ -112,6 +112,21 @@ describe("store helpers", () => {
     expect(isProjectFile("roles.yaml")).toBe(true);
     expect(isProjectFile("channels.yaml")).toBe(false);
   });
+
+  it("SelfWriteGuard evicts the oldest write past 256 tracked files and re-recording refreshes recency", () => {
+    const g = new SelfWriteGuard();
+    g.recordWrite("f0.yaml", "x");
+    for (let i = 1; i <= 256; i++) g.recordWrite(`f${i}.yaml`, "x");
+    expect(g.isSelfWrite("f0.yaml", "x")).toBe(false);
+    expect(g.isSelfWrite("f256.yaml", "x")).toBe(true);
+    const g2 = new SelfWriteGuard();
+    g2.recordWrite("old.yaml", "x");
+    for (let i = 0; i < 255; i++) g2.recordWrite(`n${i}.yaml`, "x");
+    g2.recordWrite("old.yaml", "x");
+    g2.recordWrite("newest.yaml", "x");
+    expect(g2.isSelfWrite("n0.yaml", "x")).toBe(false);
+    expect(g2.isSelfWrite("old.yaml", "x")).toBe(true);
+  });
 });
 
 describe("integrations (atlassian sites)", () => {

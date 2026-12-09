@@ -26,6 +26,7 @@ import { loadEngineState } from "./persist.js";
 import type { SessionDeps } from "./sessionTypes.js";
 
 export interface TurnEnv extends SessionDeps {
+  policyAnswers: Set<string>;
   history(): Promise<ChatHistoryStore>;
   ledger(): Promise<RunLedger>;
   persist(w: TurnWork): Promise<void>;
@@ -81,6 +82,7 @@ async function taskDeps(env: TurnEnv, w: TurnWork): Promise<TaskDeps> {
     host: d.host, bus: d.bus, permissions: d.permissions, interaction: d.interaction,
     channelFor: d.channelFor, config: d.config, engineFor: d.engineFor, ledger: await d.ledger(),
     tracker: w.tracker, paths: w.paths, costCapUsd: d.config().settings.costLimit.perRunUsd,
+    policyAnswers: d.policyAnswers,
   };
 }
 

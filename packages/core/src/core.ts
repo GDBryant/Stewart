@@ -133,6 +133,7 @@ export class Core implements CoreCtx {
       config: () => this.ctx(projectId).config,
       engineFor: this.deps.engineFor,
       atlassian: (ctx) => atlassianTools({ credentials: this.atlassian, interaction, sessionId: ctx.sessionId, runId: ctx.runId, roleId: ctx.roleId }),
+      onSessionDeleted: (id) => this.atlassian.clearSkipped(id),
     });
     this.projects.set(projectId, { host, config, trusted, interaction, permissions, sessions, projectStore, projectGuard, userLayer, projectLayer });
     this.atlassianProject = projectId;

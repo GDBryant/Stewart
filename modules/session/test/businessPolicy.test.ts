@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { ManagedChannel, type ChannelAdapter } from "@stewart/channels";
 import type { EngineEvent, EngineTurn } from "@stewart/engines";
 import type { RunEvent } from "@stewart/protocol";
-import { cliPolicyGate, policyFailed, resetPolicyAnswers } from "../src/policyGate.js";
+import { cliPolicyGate, policyFailed } from "../src/policyGate.js";
 import { harness, makeConfig, scriptedEngine } from "./harness.js";
 
 const adapter = (type: string): ChannelAdapter => ({ type, listModels: async () => [], probeCaps: async () => ({}), chat: async function* () {} });
@@ -17,8 +17,6 @@ const done = async function* (turn: EngineTurn) {
 };
 const answerNext = async (h: ReturnType<typeof harness>, value: string) => h.interaction.resolveAnswer(((await h.waitFor("ask_user")) as { questionId: string }).questionId, value);
 const notices = (events: RunEvent[]) => events.filter((e) => e.kind === "policy.notice");
-
-beforeEach(() => resetPolicyAnswers());
 
 describe("policy.notice event", () => {
   it("is forwarded from the engine with run and role", async () => {
@@ -137,6 +135,25 @@ describe("claude-cli ask", () => {
     expect(notices(h.events)).toMatchObject([{ runId, channel: "cli", rule: "passwords", action: "refused" }]);
   });
 
+  it("clearing the session drops the remembered Continue and calls onSessionDeleted", async () => {
+    let runs = 0;
+    const deleted: string[] = [];
+    const engine = scriptedEngine([async function* (t: EngineTurn) { runs++; yield* done(t); }]);
+    const h = harness({ config: cliConfig(), channel: cli(), engine, onSessionDeleted: (id) => deleted.push(id) });
+    const { sessionId } = await h.svc.send({ text: "one" });
+    await answerNext(h, "Continue");
+    await h.waitFor("run.finished");
+    expect(runs).toBe(1);
+    await new Promise((r) => setTimeout(r));
+    expect(await h.svc.clear(sessionId)).toEqual({ ok: true });
+    expect(deleted).toEqual([sessionId]);
+    await h.svc.send({ text: "two", sessionId });
+    const ask = (await h.waitFor("ask_user")) as { questionId: string };
+    h.interaction.resolveAnswer(ask.questionId, "Continue");
+    await h.waitFor("run.finished");
+    expect(runs).toBe(2);
+  });
+
   it("does not ask when no rule is ticked or the channel is not claude-cli", async () => {
     const engine = scriptedEngine([done]);
     const h = harness({ config: cliConfig(), channel: channel("cli", "claude-cli", false), engine });
@@ -152,9 +169,9 @@ describe("claude-cli ask", () => {
 
 describe("cliPolicyGate for children", () => {
   const events: RunEvent[] = [];
-  const ctx = (sessionId: string, interactive: boolean) => ({
+  const ctx = (sessionId: string, interactive: boolean, policyAnswers: Set<string> = new Set()) => ({
     spec: { runId: "r", sessionId, role: { id: "x" }, interactive, run: { controller: new AbortController() } },
-    deps: { bus: { emit: (e: RunEvent) => void events.push(e) } },
+    deps: { bus: { emit: (e: RunEvent) => void events.push(e) }, policyAnswers },
   });
 
   it("a child without a lead answer is refused and notified", async () => {
@@ -166,18 +183,28 @@ describe("cliPolicyGate for children", () => {
 
   it("a child inherits the lead's Continue", async () => {
     const asks: string[] = [];
+    const shared = new Set<string>();
     const interaction = { ask: async (p: { question: string }) => (asks.push(p.question), { kind: "answered", value: "Continue" }) };
-    const lead = { ...ctx("s1", true), deps: { bus: { emit: () => {} }, interaction: interaction as never } };
+    const lead = { ...ctx("s1", true, shared), deps: { bus: { emit: () => {} }, interaction: interaction as never, policyAnswers: shared } };
     const ch = channel("cli", "claude-cli", true);
     expect(await cliPolicyGate(lead, ch)).toBeUndefined();
-    expect(await cliPolicyGate(ctx("s1/task9", false), ch)).toBeUndefined();
-    expect(await cliPolicyGate(ctx("other/task1", false), ch)).toMatch(/refused/);
+    expect(await cliPolicyGate(ctx("s1/task9", false, shared), ch)).toBeUndefined();
+    expect(await cliPolicyGate(ctx("other/task1", false, shared), ch)).toMatch(/refused/);
     expect(asks).toHaveLength(1);
+  });
+
+  it("two different Sets do not share a Continue answer", async () => {
+    const interaction = { ask: async () => ({ kind: "answered", value: "Continue" }) };
+    const one = new Set<string>();
+    const lead = { ...ctx("s1", true, one), deps: { bus: { emit: () => {} }, interaction: interaction as never, policyAnswers: one } };
+    const ch = channel("cli", "claude-cli", true);
+    expect(await cliPolicyGate(lead, ch)).toBeUndefined();
+    expect(await cliPolicyGate(ctx("s1/task9", false, new Set()), ch)).toMatch(/refused/);
   });
 
   it("a withdrawn question counts as Stop", async () => {
     const interaction = { ask: async () => ({ kind: "withdrawn", reason: "timeout" }) };
-    const lead = { ...ctx("s2", true), deps: { bus: { emit: () => {} }, interaction: interaction as never } };
+    const lead = { ...ctx("s2", true), deps: { ...ctx("s2", true).deps, interaction: interaction as never } };
     expect(await cliPolicyGate(lead, channel("cli", "claude-cli", true))).toMatch(/refused/);
   });
 });

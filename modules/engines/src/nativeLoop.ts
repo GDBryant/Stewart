@@ -9,7 +9,7 @@ import { runFunction } from "./functionRun.js";
 import { ReasoningPolicy } from "./reasoningPolicy.js";
 import { findFakeCall } from "./fakeCall.js";
 import { modelTurn, type ModelOut } from "./nativeModel.js";
-import { executeBatch, isParallel, readGuards, type Seen } from "./nativeToolExec.js";
+import { executeBatch, isParallel, type Seen } from "./nativeToolExec.js";
 import { budgetTurn, dropCalls } from "./nativeBudget.js";
 
 /** The provider's prompt-token count for a request that sent `len` transcript messages, when it reported one. */
@@ -78,8 +78,7 @@ async function* run(raw: EngineTurn): AsyncGenerator<EngineEvent, void> {
   const turn = mergeHostTools(raw);
   const g = newGuards(turn);
   const policy = g.policy;
-  const reads = new ReadGuard();
-  readGuards.set(turn, reads);
+  const reads = g.reads;
   let measured: { tokens: number; len: number } | undefined;
   let fakeRetries = 0;
   for (let n = 0; n < turn.maxTurns; n++) {
@@ -151,11 +150,12 @@ interface Guards {
   loop: LoopGuard;
   policy: ReasoningPolicy;
   explore: ExploreGuard;
+  reads: ReadGuard;
 }
 
 function newGuards(turn: EngineTurn): Guards {
   const canWrite = ["WriteFile", "EditFile", "ApplyPatch"].some((t) => turn.tools.find(t));
-  return { loop: new LoopGuard(), policy: new ReasoningPolicy(), explore: new ExploreGuard({ root: turn.cwd, canWrite }) };
+  return { loop: new LoopGuard(), policy: new ReasoningPolicy(), explore: new ExploreGuard({ root: turn.cwd, canWrite }), reads: new ReadGuard() };
 }
 
 async function* runBatches(turn: EngineTurn, calls: ToolCall[], g: Guards): AsyncGenerator<EngineEvent, void> {
@@ -168,7 +168,7 @@ async function* runBatches(turn: EngineTurn, calls: ToolCall[], g: Guards): Asyn
     if (turn.signal.aborted) {
       for (const call of batch) turn.transcript.push({ role: "tool", toolCallId: call.id, content: "Not executed: cancelled" });
     } else {
-      yield* executeBatch(turn, batch, seen);
+      yield* executeBatch(turn, batch, { seen, reads: g.reads });
     }
   }
   const { warnings, nudges } = collectWarnings(seen, g);

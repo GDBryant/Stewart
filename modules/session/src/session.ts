@@ -21,6 +21,8 @@ export class SessionService {
   private readonly chains = new Map<string, Promise<void>>();
   /** D21 conversation grants: per session, memory only (a core restart asks again), dropped with the session. */
   private readonly convGrants = new Map<string, Grants>();
+  /** `Continue` answers for Claude CLI channels, by lead session + channel. Memory only: reset when core restarts. */
+  private readonly policyAnswers = new Set<string>();
 
   constructor(private readonly deps: SessionDeps) {}
 
@@ -57,7 +59,13 @@ export class SessionService {
   async historyStore(): Promise<ChatHistoryStore> {
     if (!this.history) {
       const stateDir = await this.deps.host.workspace.stateDir();
-      this.history = new ChatHistoryStore(this.deps.host, `${stateDir}/history`, this.deps.config().settings.historyRetentionDays, (id) => dropSessionArtifacts(this.deps.host, id));
+      this.history = new ChatHistoryStore(this.deps.host, `${stateDir}/history`, this.deps.config().settings.historyRetentionDays, (id) => {
+        try {
+          return dropSessionArtifacts(this.deps.host, id);
+        } finally {
+          this.forgetSession(id);
+        }
+      });
     }
     return this.history;
   }
@@ -96,12 +104,19 @@ export class SessionService {
     return g;
   }
 
+  private forgetSession(sessionId: string): void {
+    for (const key of [...this.policyAnswers]) {
+      if (key.startsWith(`${sessionId}|`)) this.policyAnswers.delete(key);
+    }
+    this.deps.onSessionDeleted?.(sessionId);
+  }
+
   private async persist(w: TurnWork): Promise<void> {
     await persistTurn(this.deps.host, w);
   }
 
   private turnEnv(): TurnEnv {
-    return { ...this.deps, history: () => this.historyStore(), ledger: () => this.ledgerFor(), persist: (w) => this.persist(w) };
+    return { ...this.deps, policyAnswers: this.policyAnswers, history: () => this.historyStore(), ledger: () => this.ledgerFor(), persist: (w) => this.persist(w) };
   }
 
   private async runTurn(runId: string, sessionId: string, req: SendRequest, rs: RunState): Promise<void> {

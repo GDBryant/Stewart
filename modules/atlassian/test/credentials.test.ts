@@ -79,6 +79,15 @@ describe("connect", () => {
     await expect(e.creds.connect({ site: "evil.example.com", email: "a@b", token: "t" }, secretPort(e.secrets))).rejects.toMatchObject({ code: "InvalidSite" });
   });
 
+  it("clearSkipped clears only the named session", () => {
+    const e = env();
+    e.creds.markSkipped("s1");
+    e.creds.markSkipped("s2");
+    e.creds.clearSkipped("s1");
+    expect(e.creds.isSkipped("s1")).toBe(false);
+    expect(e.creds.isSkipped("s2")).toBe(true);
+  });
+
   it("connect clears the per-session skip memory", async () => {
     const e = env();
     e.creds.markSkipped("s1");

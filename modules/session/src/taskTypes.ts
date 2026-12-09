@@ -58,6 +58,7 @@ export interface TaskDeps {
   tracker: ChangeTracker;
   paths: ProjectPaths;
   costCapUsd: number;
+  policyAnswers: Set<string>;
 }
 
 export interface TaskResult {

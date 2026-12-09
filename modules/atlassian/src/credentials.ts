@@ -124,6 +124,7 @@ export class AtlassianCredentials {
 
   isSkipped(sessionId: string): boolean { return this.skipped.has(sessionId); }
   markSkipped(sessionId: string): void { this.skipped.add(sessionId); }
+  clearSkipped(sessionId: string): void { this.skipped.delete(sessionId); }
 
   /** Resolve the client for a site: explicit ref, or the single connected site; refuses otherwise. */
   clientFor(siteRef?: string): { client: AtlassianClient; ref: string } {
