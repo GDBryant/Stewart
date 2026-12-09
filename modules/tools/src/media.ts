@@ -39,9 +39,12 @@ export class GenerateImage extends ProjectTool {
   requiresApproval = true;
   readonly category = "OTHER" as const;
 
+  writeTarget(args: Json): string {
+    return this.paths.resolveWrite(arg(args, "path"));
+  }
+
   async preview(args: Json): Promise<ToolPreview> {
-    this.paths.resolve(arg(args, "path"));
-    return { kind: "other", category: "OTHER" };
+    return { kind: "other", category: "OTHER", path: this.writeTarget(args) };
   }
 
   async execute(args: Json): Promise<string> {

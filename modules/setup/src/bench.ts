@@ -161,10 +161,10 @@ const BENCH_STEPS: Record<BenchStep, (d: BenchDeps) => Promise<Partial<ModelPerf
  * failed probe leaves it undefined, never zero. `onFail` (absent in tests) is
  * called once per failed step so a persistently failing bench is diagnosable.
  */
-export async function benchModel(channel: ManagedChannel, model: string, clock: Clock, probe: ProbeLoop<ManagedChannel>, onFail?: (step: string, e: unknown) => void): Promise<ModelPerf> {
-  const perf: ModelPerf = { benchedAt: clock.now(), benchVersion: BENCH_VERSION };
+export async function benchModel(channel: ManagedChannel, model: string, env: { clock: Clock; probe: ProbeLoop<ManagedChannel>; onFail?: (step: string, e: unknown) => void }): Promise<ModelPerf> {
+  const perf: ModelPerf = { benchedAt: env.clock.now(), benchVersion: BENCH_VERSION };
   const mode = capsFor(channel.cfg, model).tools;
-  const deps: BenchDeps = { channel, model, clock, probe, onFail };
+  const deps: BenchDeps = { channel, model, ...env };
   const steps: BenchStep[] = mode === "none" ? ["speed", "json"] : ["speed", "tools", "edit", "json"];
   for (const step of steps) Object.assign(perf, await BENCH_STEPS[step](deps));
   return perf;

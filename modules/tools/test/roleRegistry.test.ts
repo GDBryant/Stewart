@@ -69,6 +69,49 @@ describe("ToolRegistry.for", () => {
     expect(files[".stewart/plans/x.md"]).toBeUndefined();
   });
 
+  it("rejects normalised writePaths escapes for path-carrying tools", async () => {
+    const { host, files } = fakeHost({ "src/app.ts": "code", "docs/x.md": "d" });
+    const paths = await ProjectPaths.forProject(host);
+    const reg = projectTools(host, paths).for(role({ tools: ["GenerateImage", "WriteFile"], writePaths: ["docs/**"] }));
+    const gen = reg.find("GenerateImage")!;
+    const w = reg.find("WriteFile")!;
+    const sig = new AbortController().signal;
+    await expect(gen.preview!({ path: "docs/../src/app.ts", prompt: "p" })).rejects.toThrow(/outside this role's writePaths/);
+    await expect(gen.execute({ path: "docs/../src/app.ts", prompt: "p" }, null, sig)).rejects.toThrow(/outside this role's writePaths/);
+    await expect(w.preview!({ path: "docs/../src/app.ts", content: "c" })).rejects.toThrow(/outside this role's writePaths/);
+    expect(files["src/app.ts"]).toBe("code");
+    await expect(gen.execute({ path: "docs/a/../img.svg", prompt: "p" }, null, sig)).resolves.toContain("generated");
+  });
+
+  it("resolves absolute in-workspace write paths before the role fence", async () => {
+    const { host } = fakeHost({ "src/app.ts": "code", "docs/x.md": "d" });
+    const paths = await ProjectPaths.forProject(host);
+    const reg = projectTools(host, paths).for(role({ tools: ["WriteFile"], writePaths: ["docs/**"] }));
+    const w = reg.find("WriteFile")!;
+    const ok = await w.preview!({ path: "/p/docs/x.md", content: "c" });
+    expect(ok).toMatchObject({ kind: "file", path: "docs/x.md" });
+    await expect(w.preview!({ path: "/p/src/x.ts", content: "c" })).rejects.toThrow(/outside this role's writePaths/);
+    await expect(w.preview!({ path: "/etc/passwd", content: "c" })).rejects.toThrow(/outside the project/);
+    await expect(w.preview!({ path: "../out.txt", content: "c" })).rejects.toThrow(/outside the project/);
+    await expect(w.preview!({ path: "/p/.git/config", content: "c" })).rejects.toThrow(/path denied/);
+  });
+
+  it("unrestricted roles accept absolute in-workspace write paths", async () => {
+    const { host } = fakeHost({ "src/x.ts": "c" });
+    const paths = await ProjectPaths.forProject(host);
+    const reg = projectTools(host, paths).for(role({ tools: ["WriteFile"], writePaths: [] }));
+    await expect(reg.find("WriteFile")!.preview!({ path: "/p/src/x.ts", content: "c" })).resolves.toBeTruthy();
+  });
+
+  it("a double-guarded registry stays fenced", async () => {
+    const { host } = fakeHost({ "src/app.ts": "code" });
+    const paths = await ProjectPaths.forProject(host);
+    const all = projectTools(host, paths);
+    const reg = all.for(role({ tools: ["WriteFile", "GenerateImage"], writePaths: [] })).for(role({ tools: ["WriteFile", "GenerateImage"], writePaths: ["docs/**"] }));
+    await expect(reg.find("WriteFile")!.preview!({ path: "src/x.ts", content: "c" })).rejects.toThrow(/outside this role's writePaths/);
+    await expect(reg.find("GenerateImage")!.preview!({ path: "src/x.svg", prompt: "p" })).rejects.toThrow(/outside this role's writePaths/);
+  });
+
   it("does not wrap non-path tools", async () => {
     const reg = (await mk()).for(role({ tools: ["RunTerminal"], writePaths: ["docs/**"] }));
     expect(reg.find("RunTerminal")).toBeDefined();

@@ -1,8 +1,7 @@
 import { userCaps, type ModelCaps } from "@stewart/models";
 import { BENCH_VERSION, benchModel } from "@stewart/setup";
-import { errorMessage } from "@stewart/kernel";
+import { errorMessage, type HostPort } from "@stewart/kernel";
 import type { CoreCtx } from "./types.js";
-import type { HostPort } from "@stewart/kernel";
 import { applyProbes, catalogFor } from "./util.js";
 
 export async function handleChannelTest(core: CoreCtx, params: unknown): Promise<unknown> {
@@ -88,9 +87,11 @@ async function withBenchPerf(
 ): Promise<Partial<ModelCaps>> {
   let perf = o.prior;
   if (o.bench && o.caps.imageGen !== true) {
-    perf = await benchModel(ch, o.model, core.clock, core.probeLoop, (step, e) =>
-      host.log(`bench: ${o.model} ${step} failed: ${errorMessage(e)}`),
-    ).catch(() => perf);
+    perf = await benchModel(ch, o.model, {
+      clock: core.clock,
+      probe: core.probeLoop,
+      onFail: (step, e) => host.log(`bench: ${o.model} ${step} failed: ${errorMessage(e)}`),
+    }).catch(() => perf);
   }
   return perf ? { ...o.caps, perf } : o.caps;
 }

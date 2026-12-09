@@ -49,6 +49,21 @@ describe("stepSaver", () => {
     await new Promise((r) => setTimeout(r));
     expect(calls).toBe(2);
   });
+
+  it("a throwing onFail does not wedge the saver", async () => {
+    let saves = 0;
+    const step = stepSaver(async () => {
+      saves++;
+      if (saves === 1) throw new Error("disk full");
+    }, () => {
+      throw new Error("logger exploded");
+    });
+    step();
+    await new Promise((r) => setTimeout(r));
+    step();
+    await new Promise((r) => setTimeout(r));
+    expect(saves).toBe(2);
+  });
 });
 
 describe("closeOpenCalls", () => {

@@ -1,8 +1,8 @@
-/** What the approval UI shows before a gated tool runs. */
+/** What the approval UI shows before a gated tool runs. `path` on an `other` preview is the workspace-relative file the action writes, when it writes one. */
 export type ToolPreview =
   | { kind: "file"; path: string; before: string | null; after: string }
   | { kind: "command"; command: string; cwd: string }
-  | { kind: "other"; category?: ApprovalCategory; external?: { group: string } };
+  | { kind: "other"; category?: ApprovalCategory; external?: { group: string }; path?: string };
 
 export type ApprovalCategory = "EDITS" | "COMMANDS" | "OTHER" | (string & {});
 

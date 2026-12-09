@@ -1,6 +1,7 @@
 package com.adb.stewart.actions
 
 import com.adb.stewart.StewartProjectService
+import com.adb.stewart.host.ProjectPaths
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
@@ -19,7 +20,7 @@ class AddSelectionToChatAction : AnAction() {
         val sel = editor.selectionModel.selectedText ?: return
         val abs = editor.virtualFile?.path ?: ""
         val base = project.basePath ?: ""
-        val rel = if (base.isNotEmpty() && abs.startsWith("$base/")) abs.removePrefix("$base/") else abs
+        val rel = ProjectPaths.relative(base, abs)
         val start = editor.document.getLineNumber(editor.selectionModel.selectionStart) + 1
         val end = editor.document.getLineNumber(editor.selectionModel.selectionEnd) + 1
         ToolWindowManager.getInstance(project).getToolWindow("Stewart")?.activate(null)

@@ -356,7 +356,7 @@ describe("ApplyPatch / GetProblems / GetDiff / ReadImage / GenerateImage", () =>
     await expect(reg.find("ReadImage")!.execute({ path: "assets/missing.png" }, null, sig)).rejects.toThrow(/not found/);
     const gen = reg.find("GenerateImage")!;
     const p = await gen.preview!({ path: "assets/new.svg", prompt: "flow diagram" });
-    expect(p).toEqual({ kind: "other", category: "OTHER" });
+    expect(p).toEqual({ kind: "other", category: "OTHER", path: "assets/new.svg" });
     expect(await gen.execute({ path: "assets/new.svg", prompt: "flow diagram" }, p, sig)).toBe("generated assets/new.svg");
     expect(files["assets/new.svg"]).toContain("<svg");
   });

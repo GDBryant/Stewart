@@ -91,7 +91,7 @@ describe("benchModel", () => {
       { onEvent: (ev) => { if (ev.kind === "text") t += 50; if (ev.kind === "done") t += 1000; } },
     );
     const probe = fakeProbe([{ kind: "ok", toolOk: true }]);
-    const perf = await benchModel(channel, "m", clock, probe.fn);
+    const perf = await benchModel(channel, "m", { clock: clock, probe: probe.fn });
     expect(perf.benchVersion).toBe(BENCH_VERSION);
     expect(perf.ttftMs).toBe(50);
     expect(perf.tokPerSec).toBeCloseTo(200, 1);
@@ -110,7 +110,7 @@ describe("benchModel", () => {
   it("counts non-calling trials against reliability and reports malformed json", async () => {
     const { channel } = fakeChannel([[text("ok"), done(10)], [text("not json at all"), done()]]);
     const probe = fakeProbe((req) => ({ kind: "ok", toolOk: req.tool.name === "EditFile" ? false : false }));
-    const perf = await benchModel(channel, "m", systemClock, probe.fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: probe.fn });
     expect(perf.toolReliability).toBe(0);
     expect(perf.editOk).toBe(false);
     expect(perf.jsonOk).toBe(false);
@@ -119,7 +119,7 @@ describe("benchModel", () => {
   it("leaves toolReliability and editOk undefined when a probe fails", async () => {
     const { channel } = fakeChannel([[text("x"), done(10)], [text("{}"), done()]]);
     const probe = fakeProbe((_req) => ({ kind: "failed" as const, message: "boom" }));
-    const perf = await benchModel(channel, "m", systemClock, probe.fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: probe.fn });
     expect(perf.toolReliability).toBeUndefined();
     expect(perf.editOk).toBeUndefined();
     expect(perf.ttftMs).toBeDefined();
@@ -128,7 +128,7 @@ describe("benchModel", () => {
   it("leaves every field undefined when the model is unreachable", async () => {
     const { channel } = fakeChannel([], { fail: true });
     const probe = fakeProbe((_req) => ({ kind: "failed" as const, message: "boom" }));
-    const perf = await benchModel(channel, "m", systemClock, probe.fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: probe.fn });
     expect(perf.ttftMs).toBeUndefined();
     expect(perf.tokPerSec).toBeUndefined();
     expect(perf.toolReliability).toBeUndefined();
@@ -140,7 +140,7 @@ describe("benchModel", () => {
   it("skips the probe entirely when tools are disabled", async () => {
     const { channel } = fakeChannel([[text("x"), done(5)], [text("{}"), done()]], { cfgCaps: { tools: "none" } });
     const probe = fakeProbe([]);
-    const perf = await benchModel(channel, "m", systemClock, probe.fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: probe.fn });
     expect(probe.reqs).toHaveLength(0);
     expect(perf.toolReliability).toBeUndefined();
     expect(perf.editOk).toBeUndefined();
@@ -154,7 +154,7 @@ describe("benchModel", () => {
       [[text("a".repeat(800)), done(260)], [text("{}"), done()]],
       { onEvent: (ev) => { if (ev.kind === "text") t += 12_000; if (ev.kind === "done") t += 1; } },
     );
-    const perf = await benchModel(channel, "m", clock, fakeProbe([{ kind: "ok", toolOk: true }]).fn);
+    const perf = await benchModel(channel, "m", { clock: clock, probe: fakeProbe([{ kind: "ok", toolOk: true }]).fn });
     expect(perf.tokPerSec).toBeCloseTo(21.7, 1);
   });
 
@@ -162,7 +162,7 @@ describe("benchModel", () => {
     let t = 0;
     const clock: Clock = { now: () => t, setTimeout: systemClock.setTimeout };
     const { channel } = fakeChannel([[text("abcd"), text("efgh"), done()]], { onEvent: (ev) => { if (ev.kind === "text") t += 50; if (ev.kind === "done") t += 500; } });
-    const perf = await benchModel(channel, "m", clock, fakeProbe([{ kind: "ok", toolOk: true }]).fn);
+    const perf = await benchModel(channel, "m", { clock: clock, probe: fakeProbe([{ kind: "ok", toolOk: true }]).fn });
     expect(perf.ttftMs).toBe(50);
     expect(perf.tokPerSec).toBe(3.64);
   });
@@ -171,7 +171,7 @@ describe("benchModel", () => {
     const { channel } = fakeChannel([], { fail: true });
     const probe = fakeProbe((_req) => ({ kind: "failed" as const, message: "boom" }));
     const failures: string[] = [];
-    const perf = await benchModel(channel, "m", systemClock, probe.fn, (step) => failures.push(step));
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: probe.fn, onFail: (step) => failures.push(step) });
     expect(perf.ttftMs).toBeUndefined();
     expect(failures).toEqual(["speed", "tools", "edit", "json"]);
   });
@@ -191,7 +191,7 @@ describe("benchModel", () => {
     };
     const channel = new ManagedChannel(adapter, { id: "c", type: "fake", enabled: true, maxParallel: 1 });
     const failures: string[] = [];
-    const perf = await benchModel(channel, "m", systemClock, fakeProbe([{ kind: "ok", toolOk: true }]).fn, (step) => failures.push(step));
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: fakeProbe([{ kind: "ok", toolOk: true }]).fn, onFail: (step) => failures.push(step) });
     expect(failures).toEqual(["json"]);
     expect(perf.ttftMs).toBeDefined();
   });
@@ -210,7 +210,7 @@ describe("benchModel", () => {
       },
     };
     const channel = new ManagedChannel(adapter, { id: "c", type: "fake", enabled: true, maxParallel: 1 });
-    const perf = await benchModel(channel, "m", systemClock, fakeProbe([{ kind: "ok", toolOk: true }]).fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: fakeProbe([{ kind: "ok", toolOk: true }]).fn });
     expect(perf.ttftMs).toBeDefined();
     expect(perf.toolReliability).toBe(1);
     expect(perf.editOk).toBe(true);
@@ -219,7 +219,7 @@ describe("benchModel", () => {
 
   it("reports jsonOk false for braces that do not parse", async () => {
     const { channel } = fakeChannel([[text("x"), done(5)], [text("{not json}"), done()]]);
-    const perf = await benchModel(channel, "m", systemClock, fakeProbe([{ kind: "ok", toolOk: true }]).fn);
+    const perf = await benchModel(channel, "m", { clock: systemClock, probe: fakeProbe([{ kind: "ok", toolOk: true }]).fn });
     expect(perf.jsonOk).toBe(false);
   });
 });

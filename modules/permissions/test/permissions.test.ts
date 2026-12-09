@@ -31,6 +31,13 @@ describe("Grants", () => {
     expect(g.audit[0].decision).toBe("auto");
     expect(g.isGranted("EDITS", file("src/a.ts"))).toBe(false);
   });
+  it("audits an other preview by its path when it carries one", () => {
+    const g = new Grants();
+    g.record("chat", "OTHER", { kind: "other", category: "OTHER", path: "assets/x.svg" });
+    expect(g.audit[0]).toMatchObject({ target: "assets/x.svg" });
+    g.record("chat", "OTHER", { kind: "other", category: "OTHER" });
+    expect(g.audit[1]).toMatchObject({ target: "OTHER" });
+  });
   it("program grants cover a command only when every program is granted", () => {
     const g = new Grants();
     g.record("chat", "COMMANDS", cmd("git status"));

@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "devDependencies": {
+    "@stewart/roles-skills": "workspace:*",
     "@types/node": "22.19.0",
     "@vitest/coverage-v8": "3.2.4",
     "typescript": "5.9.3",
@@ -26,7 +27,6 @@
     "@stewart/config": "workspace:*",
     "@stewart/context": "workspace:*",
     "@stewart/kernel": "workspace:*",
-    "@stewart/permissions": "workspace:*",
-    "@stewart/roles-skills": "workspace:*"
+    "@stewart/permissions": "workspace:*"
   }
 }

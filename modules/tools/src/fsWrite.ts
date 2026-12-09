@@ -5,6 +5,10 @@ import { arg, optBool, schema, str, bool, ProjectTool } from "./toolBase.js";
 export abstract class EditTool extends ProjectTool {
   requiresApproval = true;
 
+  writeTarget(args: Json): string {
+    return this.paths.resolveWrite(arg(args, "path"));
+  }
+
   /** "file not found" plus the closest existing path (same basename after stripping a junk prefix/suffix). */
   protected async notFound(rel: string): Promise<Error> {
     const hint = await this.paths.suggest(rel);

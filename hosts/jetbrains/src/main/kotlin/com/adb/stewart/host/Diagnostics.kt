@@ -41,7 +41,7 @@ class Diagnostics(private val project: Project) {
                 val doc = fdm.getDocument(vf) ?: continue
                 val collector = CommonProcessors.CollectProcessor<com.intellij.codeInsight.daemon.impl.HighlightInfo>()
                 DaemonCodeAnalyzerEx.processHighlights(doc, project, HighlightSeverity.INFORMATION, 0, doc.textLength, collector)
-                val rel = if (base.isNotEmpty()) vf.path.removePrefix("$base/") else vf.path
+                val rel = ProjectPaths.relative(base, vf.path)
                 for (hi in collector.results) {
                     val line = doc.getLineNumber(hi.startOffset) + 1
                     out.add(

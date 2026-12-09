@@ -44,6 +44,13 @@ export class ProjectPaths {
 
   /** Resolve a model path to a workspace-relative path. */
   resolve(raw: string): string {
+    const rel = this.resolveWrite(raw);
+    this.checkDenied(rel);
+    return rel;
+  }
+
+  /** `resolve` without the denied-dir check; the role policy (`decide`) fences denied dirs for writes. */
+  resolveWrite(raw: string): string {
     const clean = raw.replace(/\\/g, "/");
     let abs: string;
     if (this.base === ".") {
@@ -54,7 +61,6 @@ export class ProjectPaths {
       if (abs !== this.base && !abs.startsWith(`${this.base}/`)) throw new Error(`path escapes workspace: ${raw}`);
     }
     const rel = this.base === "." ? abs : abs === this.base ? "." : abs.slice(this.base.length + 1);
-    this.checkDenied(rel);
     return rel;
   }
 

@@ -570,10 +570,10 @@ importers:
       '@stewart/permissions':
         specifier: workspace:*
         version: link:../permissions
+    devDependencies:
       '@stewart/roles-skills':
         specifier: workspace:*
         version: link:../roles-skills
-    devDependencies:
       '@types/node':
         specifier: 22.19.0
         version: 22.19.0

@@ -25,6 +25,8 @@ export interface Tool {
   readonly noTimeout?: boolean;
   /** Consecutive calls may run concurrently (session verbs such as delegate). */
   readonly parallel?: boolean;
+  /** Workspace-relative file this call writes; role policy fences it. Throws when the path cannot be resolved. */
+  writeTarget?(args: Json): string;
   preview?(args: Json): Promise<ToolPreview | null>;
   /** Text result, or text plus base64 image payloads (`data:` URIs) for vision models. */
   execute(args: Json, preview: ToolPreview | null, signal: AbortSignal, ctx?: ToolExecCtx): Promise<string | { text: string; images?: string[] }>;
@@ -160,8 +162,17 @@ function typeError(value: unknown, schema: Json): string | null {
   return ok ? null : `expected type ${types.join("|")}`;
 }
 
+function writeAction(tool: Tool, args: Json): Action {
+  if (!tool.writeTarget) return { kind: "other" };
+  try {
+    return { kind: "write", path: tool.writeTarget(args) };
+  } catch {
+    return typeof args.path === "string" ? { kind: "write", path: args.path } : { kind: "other" };
+  }
+}
+
 function actionFor(tool: Tool, args: Json): Action {
-  if (PATH_TOOLS.has(tool.spec.name) && typeof args.path === "string") return { kind: "write", path: args.path };
+  if (tool.writeTarget) return writeAction(tool, args);
   if (tool.spec.name === "RunTerminal" && typeof args.command === "string") return { kind: "command", command: args.command };
   return { kind: "other" };
 }
@@ -175,6 +186,7 @@ function guardRole(tool: Tool, role: RoleDef): Tool {
   const baseExec = tool.execute.bind(tool);
   return {
     ...tool,
+    ...(tool.writeTarget ? { writeTarget: tool.writeTarget.bind(tool) } : {}),
     async preview(args: Json): Promise<ToolPreview | null> {
       check(args);
       return basePreview ? basePreview(args) : null;

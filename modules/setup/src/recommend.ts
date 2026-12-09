@@ -38,6 +38,7 @@ export interface RecommendOptions {
   eligible?: { channel: string; model: string }[];
   /** Allow opts.evaluator even when it is outside `eligible`. */
   evaluatorAny?: boolean;
+  /** Channel ids left out of this setup run: not discovered, not candidates, never the researcher. */
   excludeChannels?: string[];
   /** Diagnostic log (researcher failures); absent in tests. */
   log?: (line: string) => void;

@@ -23,6 +23,7 @@ export function isScratchPath(p: string): boolean {
 function auditTarget(category: string, preview: ToolPreview | null): string {
   if (preview?.kind === "file") return preview.path;
   if (preview?.kind === "command") return preview.command;
+  if (preview?.kind === "other" && preview.path) return preview.path;
   return category;
 }
 

@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { matchGlob } from "@stewart/kernel";
 import type { RoleDef } from "@stewart/config";
 import type { ToolPreview } from "@stewart/permissions";
@@ -112,15 +113,17 @@ export type Decision = { allow: true } | { allow: false; reason: string };
 export function actionOf(preview: ToolPreview | null): Action {
   if (preview?.kind === "file") return { kind: "write", path: preview.path };
   if (preview?.kind === "command") return { kind: "command", command: preview.command };
+  if (preview?.kind === "other" && preview.path) return { kind: "write", path: preview.path };
   return { kind: "other" };
 }
 
 function denyWrite(role: RoleDef, path: string): string | null {
-  if (path.startsWith("/") || path.startsWith("..")) return `path '${path}' is outside the project`;
-  const denied = deniedDirReason(path);
+  const norm = posix.normalize(path.replace(/\\/g, "/"));
+  if (norm.startsWith("/") || norm === ".." || norm.startsWith("../")) return `path '${path}' is outside the project`;
+  const denied = deniedDirReason(norm);
   if (denied) return denied;
   if (roleIsReadOnly(role)) return `read-only role '${role.id}' cannot edit files`;
-  if (role.writePaths.length && !role.writePaths.some((g) => matchGlob(g, path))) return `path '${path}' is outside this role's writePaths`;
+  if (role.writePaths.length && !role.writePaths.some((g) => matchGlob(g, norm))) return `path '${path}' is outside this role's writePaths`;
   return null;
 }
 

@@ -136,7 +136,7 @@ class HostRequestHandler(
                 } else {
                     val abs = editor.virtualFile?.path ?: ""
                     val base = project.basePath ?: ""
-                    val rel = if (base.isNotEmpty() && abs.startsWith("$base/")) abs.removePrefix("$base/") else abs
+                    val rel = ProjectPaths.relative(base, abs)
                     buildJsonObject {
                         put("path", JsonPrimitive(rel))
                         put("text", JsonPrimitive(sel))

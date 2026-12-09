@@ -37,6 +37,31 @@ describe("decide: write", () => {
     expect(d.allow).toBe(false);
     expect((d as { reason: string }).reason).toContain("outside this role's writePaths");
   });
+  it("denies writePaths escapes after normalisation", () => {
+    const r = role({ tools: ["WriteFile"], writePaths: ["docs/**"] });
+    const d = decide(r, { kind: "write", path: "docs/../src/app.ts" });
+    expect(d.allow).toBe(false);
+    expect((d as { reason: string }).reason).toContain("outside this role's writePaths");
+  });
+  it("denies normalised escapes from the project", () => {
+    for (const p of ["docs/../../x", "docs\\..\\..\\x"]) {
+      const d = decide(writer(), { kind: "write", path: p });
+      expect(d.allow).toBe(false);
+      expect((d as { reason: string }).reason).toContain("outside the project");
+    }
+  });
+  it("denies normalised escapes into denied dirs", () => {
+    const d = decide(writer(), { kind: "write", path: "docs/../.git/config" });
+    expect(d.allow).toBe(false);
+    expect((d as { reason: string }).reason).toMatch(/path denied/);
+  });
+  it("allows paths with inner dot segments and a leading ./", () => {
+    expect(decide(writer(), { kind: "write", path: "docs/./a/../x.md" })).toEqual({ allow: true });
+    expect(decide(writer(), { kind: "write", path: "./docs/x.md" })).toEqual({ allow: true });
+  });
+  it("allows a filename literally starting with two dots", () => {
+    expect(decide(role(), { kind: "write", path: "..notes/x.md" })).toEqual({ allow: true });
+  });
 });
 
 describe("decide: command", () => {
@@ -65,6 +90,8 @@ describe("decide: other + actionOf", () => {
     expect(actionOf({ kind: "file", path: "a.ts" } as never)).toEqual({ kind: "write", path: "a.ts" });
     expect(actionOf({ kind: "command", command: "ls" } as never)).toEqual({ kind: "command", command: "ls" });
     expect(actionOf(null)).toEqual({ kind: "other" });
+    expect(actionOf({ kind: "other", path: "assets/x.svg" } as never)).toEqual({ kind: "write", path: "assets/x.svg" });
+    expect(actionOf({ kind: "other" } as never)).toEqual({ kind: "other" });
   });
 });
 

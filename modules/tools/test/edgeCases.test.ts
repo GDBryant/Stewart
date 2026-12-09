@@ -137,7 +137,7 @@ describe("GenerateImage", () => {
     const { h, paths } = await setup();
     const t = new GenerateImage(h.host, paths, async () => ({ base64: "QUJD" }));
     expect(await t.execute({ path: "img/out.png", prompt: "a cat" }, null, sig())).toContain("generated image");
-    expect(await t.preview({ path: "img/out.png" })).toEqual({ kind: "other", category: "OTHER" });
+    expect(await t.preview({ path: "img/out.png" })).toEqual({ kind: "other", category: "OTHER", path: "img/out.png" });
   });
 
   it("falls back to provided content or a sanitised SVG", async () => {
