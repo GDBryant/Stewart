@@ -30,7 +30,7 @@ const editProbeTool: ToolSpec = {
   },
 };
 
-type BenchDeps = { channel: ManagedChannel; model: string; clock: Clock; probe: ProbeLoop<ManagedChannel> };
+type BenchDeps = { channel: ManagedChannel; model: string; clock: Clock; probe: ProbeLoop<ManagedChannel>; onFail?: (step: string, e: unknown) => void };
 type BenchStep = "speed" | "tools" | "edit" | "json";
 
 /** Timestamps (clock ms; -1 = not seen) and counts from one streamed request. `now` is read after the stream ends. */
@@ -75,7 +75,8 @@ async function collectSpeed(d: BenchDeps): Promise<SpeedSample> {
 async function measureSpeed(d: BenchDeps): Promise<Partial<ModelPerf>> {
   try {
     return summarizePerf(await collectSpeed(d));
-  } catch {
+  } catch (e) {
+    d.onFail?.("speed", e);
     return {};
   }
 }
@@ -96,7 +97,8 @@ async function measureTools(d: BenchDeps): Promise<Partial<ModelPerf>> {
       if (r.toolOk) ok++;
     }
     return { toolReliability: Math.round((ok / TOOL_TRIALS) * 100) / 100 };
-  } catch {
+  } catch (e) {
+    d.onFail?.("tools", e);
     return {};
   }
 }
@@ -114,7 +116,8 @@ async function measureEdit(d: BenchDeps): Promise<Partial<ModelPerf>> {
     });
     if (r.kind === "failed") throw new Error(r.message);
     return { editOk: r.toolOk };
-  } catch {
+  } catch (e) {
+    d.onFail?.("edit", e);
     return {};
   }
 }
@@ -138,7 +141,8 @@ async function measureJson(d: BenchDeps): Promise<Partial<ModelPerf>> {
     } catch {
       return { jsonOk: false };
     }
-  } catch {
+  } catch (e) {
+    d.onFail?.("json", e);
     return {};
   }
 }
@@ -154,12 +158,13 @@ const BENCH_STEPS: Record<BenchStep, (d: BenchDeps) => Promise<Partial<ModelPerf
  * Opt-in benchmark: latency + throughput from one streamed request, tool-call
  * reliability and edit ability through the injected ProbeLoop (so models whose tool support is unknown
  * are measured on the same path they run on). Every field is best-effort — a
- * failed probe leaves it undefined, never zero.
+ * failed probe leaves it undefined, never zero. `onFail` (absent in tests) is
+ * called once per failed step so a persistently failing bench is diagnosable.
  */
-export async function benchModel(channel: ManagedChannel, model: string, clock: Clock, probe: ProbeLoop<ManagedChannel>): Promise<ModelPerf> {
+export async function benchModel(channel: ManagedChannel, model: string, clock: Clock, probe: ProbeLoop<ManagedChannel>, onFail?: (step: string, e: unknown) => void): Promise<ModelPerf> {
   const perf: ModelPerf = { benchedAt: clock.now(), benchVersion: BENCH_VERSION };
   const mode = capsFor(channel.cfg, model).tools;
-  const deps: BenchDeps = { channel, model, clock, probe };
+  const deps: BenchDeps = { channel, model, clock, probe, onFail };
   const steps: BenchStep[] = mode === "none" ? ["speed", "json"] : ["speed", "tools", "edit", "json"];
   for (const step of steps) Object.assign(perf, await BENCH_STEPS[step](deps));
   return perf;

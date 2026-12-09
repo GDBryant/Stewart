@@ -24,6 +24,18 @@ describe("RunLedger", () => {
     expect(c.byRole).toEqual({ coder: 0.5, "(direct)": 0.25 });
     expect(l2.cost("other").costUsd).toBe(0);
   });
+
+  it("reports a torn line through onWarn when given", async () => {
+    const { host, lines } = fakeHost();
+    const clock = { now: () => 7, setTimeout: () => ({ cancel() {} }) };
+    lines.push('{"runId":"r","costUs');
+    const warns: string[] = [];
+    const l = new RunLedger(host, "p", clock, (line) => warns.push(line));
+    await l.load();
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain("torn line");
+    expect(warns[0]).toContain('{"runId":"r","costUs');
+  });
 });
 
 describe("costOfCall", () => {

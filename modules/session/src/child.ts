@@ -1,6 +1,7 @@
 import type { AgentDef, RoleDef } from "@stewart/config";
 import { avoidedModels, eligibleChain, pickIndependent, primaryAgent, resolveActiveLead } from "@stewart/roles-skills";
 import type { ChatMessage, Json } from "@stewart/kernel";
+import { errorMessage } from "@stewart/kernel";
 import type { ApproveFn } from "@stewart/permissions";
 import { roleIsReadOnly, ToolRegistry, type Tool } from "@stewart/tools";
 import { projectTools } from "@stewart/tools";
@@ -230,7 +231,7 @@ export class ChildRunner {
 
 ${task}` : task;
     const transcript: ChatMessage[] = [{ role: "user", content: taskText }];
-    const stepSave = stepSaver(() => this.persistChild(taskId, transcript));
+    const stepSave = stepSaver(() => this.persistChild(taskId, transcript), (e) => this.d.host.log(`child step save failed (${taskId}): ${errorMessage(e)}`));
     const tools = new ToolRegistry([...projectTools(this.d.host, this.d.paths).for(role).tools, loadSkillTool(this.d.config().skills)]);
     let res: TaskResult;
     try {

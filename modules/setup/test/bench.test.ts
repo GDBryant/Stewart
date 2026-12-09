@@ -167,6 +167,35 @@ describe("benchModel", () => {
     expect(perf.tokPerSec).toBe(3.64);
   });
 
+  it("reports each failed step through onFail when a sink is given", async () => {
+    const { channel } = fakeChannel([], { fail: true });
+    const probe = fakeProbe((_req) => ({ kind: "failed" as const, message: "boom" }));
+    const failures: string[] = [];
+    const perf = await benchModel(channel, "m", systemClock, probe.fn, (step) => failures.push(step));
+    expect(perf.ttftMs).toBeUndefined();
+    expect(failures).toEqual(["speed", "tools", "edit", "json"]);
+  });
+
+  it("calls onFail only for the failing step", async () => {
+    let n = 0;
+    const adapter: ChannelAdapter = {
+      type: "fake",
+      listModels: async () => ["m"],
+      probeCaps: async () => ({}),
+      chat: async function* () {
+        n++;
+        if (n === 2) throw new Error("json boom");
+        yield text("abcd");
+        yield done(8);
+      },
+    };
+    const channel = new ManagedChannel(adapter, { id: "c", type: "fake", enabled: true, maxParallel: 1 });
+    const failures: string[] = [];
+    const perf = await benchModel(channel, "m", systemClock, fakeProbe([{ kind: "ok", toolOk: true }]).fn, (step) => failures.push(step));
+    expect(failures).toEqual(["json"]);
+    expect(perf.ttftMs).toBeDefined();
+  });
+
   it("leaves jsonOk undefined when only the json leg fails", async () => {
     let n = 0;
     const adapter: ChannelAdapter = {

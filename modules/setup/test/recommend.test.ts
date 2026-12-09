@@ -99,6 +99,15 @@ describe("recommendAssignments", () => {
     }
   });
 
+  it("logs the researcher failure when a log sink is given", async () => {
+    const logs: string[] = [];
+    const r = await recommendAssignments(cfg(), managed({ c1: mc(["m1"], new Error("chat blew up")) }), { log: (l) => logs.push(l) });
+    expect(r.ok).toBe(false);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain("researcher model failed");
+    expect(logs[0]).toContain("chat blew up");
+  });
+
   it("honours an explicit evaluator and applies priceFor info", async () => {
     const seen: string[] = [];
     const probe: RecommendChannel = {

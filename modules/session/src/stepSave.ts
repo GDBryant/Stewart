@@ -1,9 +1,9 @@
 /**
  * Single-flight step saver: at most one save in flight; steps that arrive while it runs coalesce into exactly
  * one more save afterwards. save() always reads live state at call time, so a later compaction is never
- * overwritten by an earlier snapshot.
+ * overwritten by an earlier snapshot. A failing save is logged through onFail and the saver keeps working.
  */
-export function stepSaver(save: () => Promise<void>): () => void {
+export function stepSaver(save: () => Promise<void>, onFail?: (e: unknown) => void): () => void {
   let running = false;
   let more = false;
   return () => {
@@ -15,7 +15,14 @@ export function stepSaver(save: () => Promise<void>): () => void {
     void (async () => {
       do {
         more = false;
-        await save().catch(() => {});
+        let p: Promise<void>;
+        try {
+          p = save();
+        } catch (e) {
+          onFail?.(e); // synchronous throw
+          continue;
+        }
+        await Promise.resolve(p).catch((e) => onFail?.(e)); // async rejection
       } while (more);
       running = false;
     })();

@@ -2,6 +2,7 @@ import { userCaps, type ModelCaps } from "@stewart/models";
 import { BENCH_VERSION, benchModel } from "@stewart/setup";
 import { errorMessage } from "@stewart/kernel";
 import type { CoreCtx } from "./types.js";
+import type { HostPort } from "@stewart/kernel";
 import { applyProbes, catalogFor } from "./util.js";
 
 export async function handleChannelTest(core: CoreCtx, params: unknown): Promise<unknown> {
@@ -47,7 +48,7 @@ export async function handleChannelProbe(core: CoreCtx, params: unknown): Promis
   }
   try {
     const caps = await withLiveWindow(core, ch, p.model, await ch.probeCaps(p.model));
-    const merged = await withBenchPerf(core, ch, { model: p.model, bench: p.bench, caps, prior: hit?.caps.perf });
+    const merged = await withBenchPerf(core, ch, ctx.host, { model: p.model, bench: p.bench, caps, prior: hit?.caps.perf });
     const catalog = await catalogFor(core, ch, p.model);
     const probedAt = core.clock.now();
     core.probeCache.set(cacheKey, { caps: merged, probedAt });
@@ -82,11 +83,14 @@ async function withLiveWindow(core: CoreCtx, ch: ProbeChannel, model: string, ca
 async function withBenchPerf(
   core: CoreCtx,
   ch: ProbeChannel,
+  host: HostPort,
   o: { model: string; bench?: boolean; caps: Partial<ModelCaps>; prior: ModelCaps["perf"] | undefined },
 ): Promise<Partial<ModelCaps>> {
   let perf = o.prior;
   if (o.bench && o.caps.imageGen !== true) {
-    perf = await benchModel(ch, o.model, core.clock, core.probeLoop).catch(() => perf);
+    perf = await benchModel(ch, o.model, core.clock, core.probeLoop, (step, e) =>
+      host.log(`bench: ${o.model} ${step} failed: ${errorMessage(e)}`),
+    ).catch(() => perf);
   }
   return perf ? { ...o.caps, perf } : o.caps;
 }

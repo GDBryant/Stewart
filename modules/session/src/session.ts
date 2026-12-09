@@ -72,7 +72,7 @@ export class SessionService {
   private async ledgerFor(): Promise<RunLedger> {
     if (this.ledger) return this.ledger;
     const stateDir = await this.deps.host.workspace.stateDir();
-    this.ledger = new RunLedger(this.deps.host, `${stateDir}/ledger.jsonl`, this.deps.clock);
+    this.ledger = new RunLedger(this.deps.host, `${stateDir}/ledger.jsonl`, this.deps.clock, (line) => this.deps.host.log(line));
     await this.ledger.load();
     return this.ledger;
   }

@@ -345,8 +345,19 @@ The plan was interrogated read-only by Claude Opus (Claude Code, `--permission-m
 
 ## 12. Build status (2026-12-09)
 
-Built (commits 68655d6, 93454f6, 0d94e8b + 7E commit; all gates incl. `test:scripts`, gradle test/kover green; `-Pe2e` not run — needs display): H2 (+2 s `close` grace so a backgrounded grandchild can't hang `done`), H1, M3, M5, M6 (image-name hash has always been sha256 of raw bytes, verified in git history), 7A (skipped `sep`/`unknown` branch — reachable; kept `running()`, `baseUrl.confluence`), 7C (`sidecar/host.ts` disposer after ProcessRegistry reader-join, `rpc.close()` clears handlers), 7E (Atlassian `siteUrl`, session `accumulateCost`, shared `scripts/lib/walk.mjs`), 7F (`migrate`→`addDefaultVersion`, stale comments, JSDoc, confluence comment reconcile). Rejected/no-op: M2, M4, M1-T. Deferred: 7B. **Not built:** 7D (per-site logging needs logger plumbing + tests per site), 7E Kotlin `ProjectPaths.relative`. Open observation: `modules/tools/src/fsRead.ts` has its own `globToRegex` (read side; not covered by the H1 approval) — not checked for the `**/` zero-dir gap.
+Built (commits 68655d6, 93454f6, 0d94e8b + 7E commit; all gates incl. `test:scripts`, gradle test/kover green; `-Pe2e` not run — needs display): H2 (+2 s `close` grace so a backgrounded grandchild can't hang `done`), H1, M3, M5, M6 (image-name hash has always been sha256 of raw bytes, verified in git history), 7A (skipped `sep`/`unknown` branch — reachable; kept `running()`, `baseUrl.confluence`), 7C (`sidecar/host.ts` disposer after ProcessRegistry reader-join, `rpc.close()` clears handlers), 7E (Atlassian `siteUrl`, session `accumulateCost`, shared `scripts/lib/walk.mjs`), 7F (`migrate`→`addDefaultVersion`, stale comments, JSDoc, confluence comment reconcile). Rejected/no-op: M2, M4, M1-T. Deferred: 7B. **Not built:** 7E Kotlin `ProjectPaths.relative`. **Updated 2026-12-09:** 7D built (§14). Open observation: `modules/tools/src/fsRead.ts` has its own `globToRegex` (read side; not covered by the H1 approval) — not checked for the `**/` zero-dir gap.
 
 ## 13. Glob consolidation (2026-12-09)
 `globToRegex`/`globError`/`matchGlob` now live in `@stewart/kernel` (`glob.ts`); `FindFiles`, `tools/policy.ts` and `validateRoles` use them and the roles-skills copy is gone. Advisor-driven hardening: brace alternatives translated as globs, `[!..]` negation, classes exclude `/`, uncompilable `writePaths` reported by `validateRoles`. `roles-skills` keeps its kernel dependency (for `globError`), so its dependency-count baseline stays 3; `tools` no longer imports `roles-skills` in `src/` (only `test/roleRegistry.test.ts`), so that dependency could move to `devDependencies` (the ratchet counts `dependencies` only) — left for a decision. `validateRoles` errors are advisory (shown in config status; only `*.yaml:` parse errors are fatal); no code builds `writePaths` from real paths.
+
+## 14. 7D per-site logging (2026-12-09)
+Built. Each swallowed-error site now has a named logger dependency threaded in, with a test per site:
+- `ledger.ts` `RunLedger.load`: optional `onWarn` for torn lines (session wires `host.log`).
+- `bench.ts` `benchModel`: optional `onFail(step, e)` called once per failed step (core wires `host.log`).
+- `draftChannels.ts` `rollbackDraftChannels`: rollback write/delete failures logged via `SetupSessionDeps.log` (core wires `host.log`); no longer swallows.
+- `recommend.ts` `researcherReply`: researcher chat failures logged via new `RecommendOptions.log` (core wires `host.log`).
+- `stepSave.ts` `stepSaver`: optional `onFail(e)`; synchronous save throws and async rejections both reach it (and `running` can no longer stick) — wired from `sessionTurn.ts` and `child.ts` via `host.log`.
+- `modelsReprobe.ts` / `modelsCaps.ts` `.catch` sites log via `ctx.host.log` (probe + window-probe failures).
+- `debugSink.ts`: added `dispose()` (removes the `exit` hook + flushes); the flush catch documents the by-design drop (the sidecar sink is the process's only file writer, so it can't log to itself).
+Gates: per-package typecheck + test green; `pnpm -r test` green. Remaining 7E Kotlin `ProjectPaths.relative` still open.
 

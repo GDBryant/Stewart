@@ -18,6 +18,7 @@ import { compactTranscript, type CompactState } from "./compact.js";
 import { Grants } from "@stewart/permissions";
 import { closeOpenCalls, runGrants, type Contract, type RunState } from "./turnState.js";
 import { stepSaver } from "./stepSave.js";
+import { errorMessage } from "@stewart/kernel";
 import { runTask } from "./taskRun.js";
 import type { TaskDeps, TaskResult } from "./taskTypes.js";
 import { policyApprove } from "./policyApprove.js";
@@ -70,7 +71,7 @@ export async function turnWork(env: TurnEnv, runId: string, sessionId: string, t
     stepSave: () => {},
     compactState: { sinceSummary: Number.POSITIVE_INFINITY },
   };
-  w.stepSave = stepSaver(() => env.persist(w));
+  w.stepSave = stepSaver(() => env.persist(w), (e) => host.log(`step save failed: ${errorMessage(e)}`));
   return w;
 }
 

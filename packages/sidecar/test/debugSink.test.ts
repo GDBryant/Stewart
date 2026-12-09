@@ -105,4 +105,14 @@ describe("pruneDebugLogs", () => {
     expect(existsSync(old)).toBe(false);
     expect(existsSync(join(dir, "2026-11-06.log"))).toBe(true);
   });
+
+  it("dispose flushes the buffer and detaches the exit hook", () => {
+    const before = process.listenerCount("exit");
+    const dir = tmp();
+    const sink = new FileDebugSink({ dir: () => dir, retainDays: 0, now: () => new Date("2026-11-06T00:00:00Z"), flushMs: 60_000 });
+    sink.record({ direction: "in", provider: "p", model: "m", payload: "x" });
+    sink.dispose();
+    expect(process.listenerCount("exit")).toBe(before);
+    expect(existsSync(join(dir, "2026-11-06.log"))).toBe(true);
+  });
 });

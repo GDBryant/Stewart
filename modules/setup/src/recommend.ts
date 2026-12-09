@@ -1,5 +1,6 @@
 import type { EffectiveConfig } from "@stewart/roles-skills";
 import type { ChatEvent, ChatRequest } from "@stewart/channels";
+import { errorMessage } from "@stewart/kernel";
 import { scoreAssignments } from "./assign.js";
 import type { Candidate, RoleMeta, Unfilled } from "./assignTypes.js";
 import { buildRecommendPrompt } from "./recommendPrompt.js";
@@ -37,8 +38,9 @@ export interface RecommendOptions {
   eligible?: { channel: string; model: string }[];
   /** Allow opts.evaluator even when it is outside `eligible`. */
   evaluatorAny?: boolean;
-  /** Channel ids left out of this setup run: not discovered, not candidates, never the researcher. */
   excludeChannels?: string[];
+  /** Diagnostic log (researcher failures); absent in tests. */
+  log?: (line: string) => void;
 }
 
 export type RecommendResult =
@@ -94,13 +96,13 @@ export async function recommendAssignments(
   const researcher = pickResearcher(config, channels, allModels, opts);
   const prompt = buildRecommendPrompt({ config, channels, candidates, rules, context: opts.context });
 
-  const text = await researcherReply(managed, researcher, prompt);
+  const text = await researcherReply(opts, managed, researcher, prompt);
   if (text === undefined) return { ok: false, error: "researcher failed", channels };
 
   return parseAndValidate(text, { config, channels, candidates, researcher, unfilled: rules.unfilled });
 }
 
-async function researcherReply(managed: { get(id: string): RecommendChannel | undefined }, researcher: { channel: string; model: string }, prompt: string): Promise<string | undefined> {
+async function researcherReply(deps: { log?: (line: string) => void }, managed: { get(id: string): RecommendChannel | undefined }, researcher: { channel: string; model: string }, prompt: string): Promise<string | undefined> {
   const mc = managed.get(researcher.channel);
   if (!mc) return undefined;
   let text = "";
@@ -109,7 +111,8 @@ async function researcherReply(managed: { get(id: string): RecommendChannel | un
       if (ev.kind === "text") text += ev.text;
     }
     return text;
-  } catch {
+  } catch (e) {
+    deps.log?.(`setup: researcher model failed: ${errorMessage(e)}`);
     return undefined;
   }
 }

@@ -1,4 +1,5 @@
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { errorMessage } from "@stewart/kernel";
 import { cascadeRemoval } from "./cascade.js";
 import type { SetupDraft, SetupSessionDeps } from "./sessionTypes.js";
 
@@ -29,7 +30,7 @@ function parseItems(text: string | undefined): Item[] | undefined {
   }
 }
 
-type Deps = Pick<SetupSessionDeps, "readUserFiles" | "writeUserFile" | "setSecret" | "deleteSecret" | "deleteUserFile" | "existingChannelIds">;
+type Deps = Pick<SetupSessionDeps, "readUserFiles" | "writeUserFile" | "setSecret" | "deleteSecret" | "deleteUserFile" | "existingChannelIds" | "log">;
 
 /**
  * Write a channel to channels.yaml ahead of approval so probes and tests can use it, and record it in the draft:
@@ -113,9 +114,9 @@ function cascadeStagedFiles(draft: SetupDraft, id: string): void {
 export async function rollbackDraftChannels(deps: Deps, draft: SetupDraft): Promise<void> {
   if (draft.channelsBase === undefined) return;
   const base = draft.channelsBase;
-  if (base !== null) await deps.writeUserFile(FILE, base).catch(() => {});
-  else if (deps.deleteUserFile) await deps.deleteUserFile(FILE).catch(() => {});
-  else await deps.writeUserFile(FILE, render([])).catch(() => {});
+  if (base !== null) await deps.writeUserFile(FILE, base).catch((e) => deps.log?.(`setup: channels.yaml rollback failed: ${errorMessage(e)}`));
+  else if (deps.deleteUserFile) await deps.deleteUserFile(FILE).catch((e) => deps.log?.(`setup: channels.yaml rollback (delete) failed: ${errorMessage(e)}`));
+  else await deps.writeUserFile(FILE, render([])).catch((e) => deps.log?.(`setup: channels.yaml rollback (empty) failed: ${errorMessage(e)}`));
 }
 
 /** The user files as they were before this session wrote any channel (what a backup must hold so undo removes the channels). */

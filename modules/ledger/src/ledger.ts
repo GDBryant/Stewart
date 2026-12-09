@@ -32,6 +32,8 @@ export class RunLedger {
     private host: Pick<HostPort, "files">,
     private path: string,
     private clock: Clock,
+    /** Diagnostic for a skipped (torn) ledger line; absent in tests. */
+    private onWarn?: (line: string) => void,
   ) {}
 
   async load(): Promise<void> {
@@ -41,7 +43,7 @@ export class RunLedger {
       try {
         out.push(JSON.parse(line) as LedgerEntry);
       } catch {
-        /* torn tail after a crash: skip the partial line */
+        this.onWarn?.(`ledger: skipping torn line in ${this.path}: ${line.slice(0, 80)}`);
       }
     }
     this.entries = out;

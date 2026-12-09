@@ -66,6 +66,7 @@ async function sessionDeps(core: CoreCtx, ctx: ProjectCtx, projectId: string): P
     },
     deleteSecret: (ref) => dropChannelSecret(core, ctx, ref),
     onEvent: (ev) => core.deps.emitEvent({ kind: "setup.event", projectId, event: ev }),
+    log: (line) => ctx.host.log(line),
   };
 }
 
@@ -197,6 +198,7 @@ export async function handleSetupRecommend(core: CoreCtx, params: unknown): Prom
     evaluatorAny,
     excludeChannels: [...exclude],
     context,
+    log: (line) => ctx.host.log(line),
     priceFor: async (channelId, model) => {
       const ch = core.channelService.get(channelId);
       return ch ? catalogFor(core, ch, model) : undefined;

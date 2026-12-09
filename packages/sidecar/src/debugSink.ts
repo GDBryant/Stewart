@@ -74,6 +74,12 @@ export class FileDebugSink implements DebugSink {
     process.on("exit", this.onExit);
   }
 
+  /** Removes the exit hook (one sink per process; called on tests/teardown). */
+  dispose(): void {
+    process.removeListener("exit", this.onExit);
+    this.flush();
+  }
+
   record(e: DebugEntry): void {
     try {
       this.buf.push(formatDebugLine({ ...e, ts: e.ts ?? (this.opts.now?.() ?? new Date()) }));
@@ -106,7 +112,7 @@ export class FileDebugSink implements DebugSink {
       }
       appendFileSync(join(dir, `${today}.log`), `${lines.join("\n")}\n`, { mode: 0o600 });
     } catch {
-      /* write failures are dropped */
+      /* by design: the sink never throws or writes stderr; a failed write drops the batch (visible as missing lines in the debug UI) */
     }
   }
 }

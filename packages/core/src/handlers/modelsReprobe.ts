@@ -1,5 +1,6 @@
 import { resolveModelProfile } from "@stewart/models";
 import { needsLargeProbe, reprobeWindow } from "@stewart/setup";
+import { errorMessage } from "@stewart/kernel";
 import type { CoreCtx, ProjectCtx } from "./types.js";
 import { persistQualified } from "./qualify.js";
 
@@ -31,7 +32,10 @@ export async function reprobeWindows(core: CoreCtx, ctx: ProjectCtx, reachable: 
     const mc = core.channelService.get(t.channel);
     const ch = ctx.config.channels.find((c) => c.id === t.channel);
     if (!mc || !ch) continue;
-    const window = await reprobeWindow(ch, t.model, mc).catch(() => undefined);
+    const window = await reprobeWindow(ch, t.model, mc).catch((e) => {
+      ctx.host.log(`reprobe: ${t.channel}/${t.model} window probe failed: ${errorMessage(e)}`);
+      return undefined;
+    });
     const prev = resolveModelProfile({ channels: [ch] }, { channel: ch.id, model: t.model }).caps.qualified?.agent;
     if (window === undefined || !prev) continue;
     await persistQualified(core, ctx, { channel: t.channel, model: t.model }, { agent: { ...prev, context: window, at: core.clock.now() } });

@@ -82,6 +82,25 @@ describe("closeOpenCalls", () => {
     }
   });
 
+  it("logs a failing save through onFail and keeps coalescing", async () => {
+    let gate: () => void = () => {};
+    let saves = 0;
+    const failed: unknown[] = [];
+    const step = stepSaver(() => {
+      saves++;
+      if (saves === 1) throw new Error("disk full");
+      return new Promise<void>((res) => (gate = res));
+    }, (e) => failed.push(e));
+    step();
+    step();
+    gate();
+    await new Promise((r) => setTimeout(r));
+    expect(saves).toBe(2);
+    expect(failed).toHaveLength(1);
+    expect(failed[0]).toBeInstanceOf(Error);
+    expect((failed[0] as Error).message).toBe("disk full");
+  });
+
   it("ignores an earlier open batch once a later assistant replied", () => {
     const t: ChatMessage[] = [
       { role: "assistant", content: "", toolCalls: [call("c1")] },

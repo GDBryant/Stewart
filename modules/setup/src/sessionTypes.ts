@@ -56,5 +56,7 @@ export interface SetupSessionDeps {
   setSecret?(ref: string, value: string): Promise<void>;
   deleteSecret?(ref: string): Promise<void>;
   onEvent?(ev: SetupEvent): void;
+  /** Diagnostic log (persist failures, rollbacks, researcher failures); absent in tests. */
+  log?(line: string): void;
   now?(): number;
 }

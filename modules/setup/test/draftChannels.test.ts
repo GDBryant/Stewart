@@ -184,6 +184,21 @@ describe("cancel rolls channels back", () => {
     expect(writes).toBe(0);
     expect(t.deletedFiles).toEqual([]);
   });
+
+  it("logs the rollback failure and continues when restoring channels.yaml throws", async () => {
+    const logs: string[] = [];
+    const t = setup(ORIGINAL, { log: (l) => logs.push(l) });
+    const s = await SetupSession.open(t.deps);
+    await s.addChannel({ id: "aif", type: "openai-compatible" });
+    t.deps.writeUserFile = async () => {
+      throw new Error("disk full");
+    };
+    t.deps.deleteSecret = async () => {
+      throw new Error("secret store down");
+    };
+    await s.cancel();
+    expect(logs.some((l) => l.includes("rollback failed") && l.includes("disk full"))).toBe(true);
+  });
 });
 
 describe("review, approve and undo cover the added channels", () => {
