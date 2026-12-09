@@ -98,3 +98,10 @@ describe("glob hardening", () => {
     expect(globError("a{")).toContain("unterminated {");
   });
 });
+
+describe("literal brackets in a pattern", () => {
+  it("[[]x[]] matches the literal bracketed name only", () => {
+    expect(matchGlob("app/[[]slug[]]/**", "app/[slug]/x")).toBe(true);
+    expect(matchGlob("app/[[]slug[]]/**", "app/xslugx/x")).toBe(false);
+  });
+});
