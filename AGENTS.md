@@ -6,6 +6,7 @@ Cross-IDE AI assistant (v2 rebuild): shared TS core, VS Code + JetBrains hosts, 
 - Always be brief and concise
 - Keep `docs/ai_docs/ARCHITECTURE_NOW.md` current: update it in the same commit as any change to modules, run paths, protocol, config or host wiring.
 - Never push to origin. User will always push to origin.
+- Always save health checks / health reports to the `docs/health_reports/` folder (not `.stewart/reports/`), named `<YYYY-MM-DD>-<kind>.md` (e.g. `2026-12-09-project-health.md`; same-day re-runs get a `-v2` suffix).
 
 ## Commands
 - Install deps: `pnpm install`
