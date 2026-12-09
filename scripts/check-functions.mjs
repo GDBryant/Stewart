@@ -6,8 +6,9 @@
 // metrics; a function fails if it is new and over a limit, or if any baselined metric grows. `--update` rewrites the
 // baseline (drops fixed entries, never adds), `--report` lists the worst offenders.
 import ts from "typescript";
-import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
+import { walk } from "./lib/walk.mjs";
 import { fileURLToPath } from "node:url";
 
 const FN = (n) =>
@@ -101,17 +102,6 @@ export function nextBaseline(found, baseline, limits) {
   return out;
 }
 
-const SKIP = new Set(["node_modules", "dist", "build", "coverage", "test", "tests"]);
-function walk(dir, base, acc) {
-  for (const e of readdirSync(dir)) {
-    if (SKIP.has(e)) continue;
-    const p = join(dir, e);
-    if (statSync(p).isDirectory()) walk(p, base, acc);
-    else if (/\.tsx?$/.test(p) && !/\.(test|spec|d)\.tsx?$/.test(p)) acc[relative(base, p)] = readFileSync(p, "utf8");
-  }
-  return acc;
-}
-
 function main() {
   const root = join(fileURLToPath(import.meta.url), "../..");
   const limits = JSON.parse(readFileSync(join(root, "scripts/functions.json"), "utf8"));
@@ -120,7 +110,7 @@ function main() {
   const files = {};
   for (const g of ["modules", "packages", "hosts"]) {
     if (!existsSync(join(root, g))) continue;
-    for (const d of readdirSync(join(root, g))) if (existsSync(join(root, g, d, "src"))) walk(join(root, g, d, "src"), root, files);
+    for (const d of readdirSync(join(root, g))) if (existsSync(join(root, g, d, "src"))) walk(join(root, g, d, "src"), root, files, /\.tsx?$/);
   }
   const found = scanFiles(files);
   if (process.argv.includes("--init")) {

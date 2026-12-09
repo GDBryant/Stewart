@@ -5,8 +5,9 @@
 // to a module in scripts/boundaries.json also get the relative-import layer rule (the map is empty now).
 // `forbidden` rules (pattern + allow-list in scripts/boundaries.json) fail on raw uses that must go through a helper.
 // Known failures live in scripts/boundaries.baseline.json; only NEW ones fail. `--update` rewrites the baseline.
-import { readFileSync, readdirSync, writeFileSync, existsSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
+import { walk } from "./lib/walk.mjs";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export function moduleOf(rel, map) {
@@ -63,18 +64,7 @@ export function forbiddenFindings(files, rules) {
   return out.sort();
 }
 
-const SKIP = new Set(["node_modules", "dist", "build", "coverage", "test", "tests", ".gradle"]);
 const SRC = /\.(ts|tsx|kt)$/;
-
-function walk(dir, base, acc, ext = /\.ts$/) {
-  for (const e of readdirSync(dir)) {
-    if (SKIP.has(e)) continue;
-    const p = join(dir, e);
-    if (statSync(p).isDirectory()) walk(p, base, acc, ext);
-    else if (ext.test(p) && !/\.(test|d)\.ts$/.test(p)) acc[relative(base, p)] = readFileSync(p, "utf8");
-  }
-  return acc;
-}
 
 function sourceRoots(root) {
   const roots = [];

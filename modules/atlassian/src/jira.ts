@@ -1,6 +1,6 @@
 // Jira REST v3 adapters. All endpoint shapes verified live in M0 (modules/atlassian/README.md);
 // create/description-update shapes verified live in M1 (ASD-3, see README).
-import type { AtlassianClient } from "./client.js";
+import { siteUrl, type AtlassianClient } from "./client.js";
 import { adfToText, textToAdf } from "./adf.js";
 import { markdownToAdf } from "./adf-md.js";
 import { AtlassianError, normalizeJiraKey, type JiraComment, type JiraIssue, type JiraSearchRow, type JiraTransition, type Page } from "./types.js";
@@ -84,7 +84,7 @@ function mapIssue(k: string, fields: Record<string, unknown>, extra: { baseUrl: 
     reporter: displayName(fields["reporter"]),
     parentKey: parent ? str(parent["key"]) : undefined,
     labels: issueLabels(fields),
-    url: `https://${extra.baseUrl.replace("https://", "")}/browse/${k}`,
+    url: siteUrl(extra.baseUrl, `/browse/${k}`),
     comments: extra.comments,
     transitions: extra.transitions,
   };
@@ -108,7 +108,7 @@ export async function searchIssues(
       summary: typeof fields["summary"] === "string" ? fields["summary"] : "",
       status: typeof status["name"] === "string" ? status["name"] : "",
       assignee: displayName(fields["assignee"]),
-      url: `https://${client.baseUrl.replace("https://", "")}/browse/${String(i.key ?? "")}`,
+      url: siteUrl(client.baseUrl, `/browse/${String(i.key ?? "")}`),
     } satisfies JiraSearchRow;
   });
   return r.isLast === true ? { results } : { results, next: String(r.nextPageToken ?? "") };

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { streamOf, type Clock, type Fetcher, type FetchResponse } from "@stewart/kernel";
 import { AtlassianClient, AtlassianError, serverDetail } from "../src/api.js";
+import { siteUrl } from "../src/client.js";
 
 function ok(body: string, headers: Record<string, string> = {}): FetchResponse {
   return { status: 200, headers, body: streamOf([body]) };
@@ -204,5 +205,23 @@ describe("serverDetail", () => {
       .toBe("No endpoint GET /rest/api/3/issue/createmeta/ASD.");
     // errorMessages still wins when both are present
     expect(serverDetail(404, '{"errorMessages":["Jira says so"],"detail":"spring"}')).toBe("Jira says so");
+  });
+});
+
+describe("siteUrl", () => {
+  it("builds https URLs from a bare host and from a baseUrl that already has https://", () => {
+    expect(siteUrl("acme.atlassian.net", "/browse/ASD-1")).toBe("https://acme.atlassian.net/browse/ASD-1");
+    expect(siteUrl("https://acme.atlassian.net", "/browse/ASD-1")).toBe("https://acme.atlassian.net/browse/ASD-1");
+    expect(siteUrl("https://acme.atlassian.net", "/wiki/pages/viewpage.action?pageId=42"))
+      .toBe("https://acme.atlassian.net/wiki/pages/viewpage.action?pageId=42");
+  });
+
+  it("joins the path verbatim: no slash is added when missing, none is collapsed when doubled", () => {
+    expect(siteUrl("acme.atlassian.net", "browse/ASD-1")).toBe("https://acme.atlassian.netbrowse/ASD-1");
+    expect(siteUrl("acme.atlassian.net/", "/browse/ASD-1")).toBe("https://acme.atlassian.net//browse/ASD-1");
+  });
+
+  it("only strips the lowercase https:// prefix (other schemes are not recognised)", () => {
+    expect(siteUrl("http://acme.atlassian.net", "/browse/ASD-1")).toBe("https://http://acme.atlassian.net/browse/ASD-1");
   });
 });

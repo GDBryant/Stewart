@@ -1,5 +1,5 @@
 // Confluence Cloud adapters. Endpoints verified live in M0; children endpoint verified live in M5 (D13).
-import type { AtlassianClient } from "./client.js";
+import { siteUrl, type AtlassianClient } from "./client.js";
 import { storageToText } from "./storage.js";
 import { AtlassianError, type ConfluenceChild, type ConfluencePage, type ConfluenceSearchRow, type Page } from "./types.js";
 
@@ -14,19 +14,15 @@ export async function listChildren(client: AtlassianClient, pageId: string, sign
   const r = await client.getJson<{ results?: { id?: unknown; title?: unknown; type?: unknown }[] }>(
     `/wiki/api/v2/pages/${enc(pageId)}/direct-children?limit=50`, signal,
   );
-  const site = client.baseUrl.replace("https://", "");
   return (r.results ?? [])
     .filter((c) => c.type === "page")
     .map((c) => ({
       id: String(c.id ?? ""),
       title: str(c.title) ?? "",
-      url: `https://${site}/wiki/pages/viewpage.action?pageId=${String(c.id ?? "")}`,
+      url: siteUrl(client.baseUrl, `/wiki/pages/viewpage.action?pageId=${String(c.id ?? "")}`),
     }));
 }
 
-/** PUT update of a page (replace semantics: body.storage.value is the NEW full body).
- *  GETs ?expand=version first for version.number, space.key and whether the existing body was empty;
- *  PUTs with status:"current" and version.number+1 (409 = page modified under us — no retry, D12). */
 /** Space key from the v2 GET response: `space.key` object form or a bare `spaceKey` string. */
 function spaceKeyOf(r: Record<string, unknown>): string {
   const space = r["space"] ?? r["spaceKey"];
@@ -40,9 +36,9 @@ export interface PageWriteState { previousVersion: number; spaceKey: string; pre
 /** Everything a PUT needs: the GET-derived state plus the new title + storage body. */
 export type PageWrite = PageWriteState & { title: string; storage: string };
 
-/** version.number + whether the existing body is empty. A *missing* `body.storage` means the API did not
- *  reveal the body (treat as unknown → NOT empty, so no confirmation prompt); only a present-but-blank
- *  storage value counts as an empty page (verified live 2026-12-07: v1 always returns `body.storage`). */
+/** version.number + whether the existing body is empty. Only a present-but-blank storage value counts as an
+ *  empty page. A missing value is treated as unknown (NOT empty, so no confirmation prompt); v1 with
+ *  expand=body.storage always returns it (live 2026-12-07), so this is defensive only. */
 function pageWriteState(r: Record<string, unknown>): { previousVersion: number; previousBodyWasEmpty: boolean } {
   const version = (r["version"] ?? {}) as Record<string, unknown>;
   const previousVersion = typeof version["number"] === "number" ? (version["number"] as number) : 0;
@@ -75,9 +71,6 @@ export async function putPage(client: AtlassianClient, pageId: string, w: PageWr
   return { version: typeof put?.version?.number === "number" ? put.version.number : w.previousVersion + 1 };
 }
 
-/** GET /wiki/rest/api/content/{id}?expand=space,version,body.storage (v1) — the v2 pages endpoint omits `space`
- *  and, for some pages, `body.storage` (verified live 2026-12-07); v1 carries both.
- *  Storage XHTML converted to text; `body` null when the storage value is absent (do not guess). */
 /** `body.storage.value` → converted text, or `null` when absent (do not guess). */
 function pageBodyText(body: Record<string, unknown>): string | null {
   const value = ((body["storage"] ?? {}) as Record<string, unknown>)["value"];
@@ -95,10 +88,13 @@ function mapPage(r: Record<string, unknown>, baseUrl: string): ConfluencePage {
     spaceKey: str(space["key"]),
     body: pageBodyText((r["body"] ?? {}) as Record<string, unknown>),
     version: typeof version["number"] === "number" ? (version["number"] as number) : undefined,
-    url: `https://${baseUrl.replace("https://", "")}/wiki${str(links["webui"]) ?? ""}`,
+    url: siteUrl(baseUrl, `/wiki${str(links["webui"]) ?? ""}`),
   };
 }
 
+/** GET /wiki/rest/api/content/{id}?expand=space,version,body.storage (v1). Reads use v1 because the v2 pages GET
+ *  omits `space` and, for some pages, `body.storage` (verified live 2026-12-07); v1 carries both. Body is the
+ *  storage XHTML converted to text, or `null` when absent (do not guess). */
 export async function getPage(client: AtlassianClient, pageId: string, signal?: AbortSignal): Promise<ConfluencePage> {
   const r = await client.getJson<Record<string, unknown>>(`/wiki/rest/api/content/${enc(pageId)}?expand=space,version,body.storage`, signal);
   return mapPage(r, client.baseUrl);
@@ -114,7 +110,6 @@ export async function searchPages(
   const q = `/wiki/rest/api/search?cql=${enc(c)}&limit=${max}${opts?.start ? `&start=${opts.start}` : ""}`;
   const r = await client.getJson<Record<string, unknown>>(q, signal);
   const raw = (r["results"] ?? []) as Record<string, unknown>[];
-  const site = client.baseUrl.replace("https://", "");
   const results = raw
     .map((row) => (row["content"] ?? {}) as Record<string, unknown>)
     .filter((c) => c["type"] === "page")
@@ -125,7 +120,7 @@ export async function searchPages(
         id: String(c["id"] ?? ""),
         title: str(c["title"]) ?? "",
         spaceKey: str(space["key"]),
-        url: `https://${site}/wiki${str(links["webui"]) ?? ""}`,
+        url: siteUrl(client.baseUrl, `/wiki${str(links["webui"]) ?? ""}`),
       } satisfies ConfluenceSearchRow;
     });
   const total = typeof r["totalSize"] === "number" ? (r["totalSize"] as number) : undefined;

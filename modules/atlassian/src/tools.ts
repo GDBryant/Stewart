@@ -9,7 +9,7 @@ import { getIssue, searchIssues, getTransitions, getIssueStatus, addComment, tra
 import { getPage, listChildren, searchPages, getPageWriteState, putPage } from "./confluence.js";
 import { markdownToStorageXml } from "./storage-xml.js";
 import { isJiraKey, normalizeJiraKey, parseConfluenceUrl, AtlassianError } from "./types.js";
-import type { AtlassianClient } from "./client.js";
+import { siteUrl, type AtlassianClient } from "./client.js";
 import { formatAtlassianError, projectOutput } from "./format.js";
 import type { AtlassianCredentials } from "./credentials.js";
 import type { JiraIssue, JiraSearchRow, JiraTransition, ConfluenceSearchRow } from "./types.js";
@@ -423,7 +423,7 @@ async function doConfluenceWrite(deps: AtlassianToolDeps, req: PageWriteReq, sig
   const st = await getPageWriteState(client, pageId, signal);
   if (st.previousBodyWasEmpty && !(await confirmEmptyPage(deps, pageId, req.title, signal))) throw new Error("write refused: the page body was empty and the user did not confirm");
   const r = await putPage(client, pageId, { ...st, title: req.title, storage: markdownToStorageXml(req.body) }, signal);
-  return `Page ${pageId} written (version ${st.previousVersion} → ${r.version}; ${st.previousBodyWasEmpty ? "body was empty" : "previous body replaced"}): https://${client.baseUrl.replace("https://", "")}/wiki/pages/viewpage.action?pageId=${pageId}`;
+  return `Page ${pageId} written (version ${st.previousVersion} → ${r.version}; ${st.previousBodyWasEmpty ? "body was empty" : "previous body replaced"}): ${siteUrl(client.baseUrl, `/wiki/pages/viewpage.action?pageId=${pageId}`)}`;
 }
 
 

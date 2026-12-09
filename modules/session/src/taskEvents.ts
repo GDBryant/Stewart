@@ -5,6 +5,7 @@ import type { RunEvent } from "@stewart/protocol";
 import { agentContext, type EffectiveConfig } from "@stewart/roles-skills";
 import type { EngineEvent, WriteRecord } from "@stewart/engines";
 import { isReadTool, type RunState, type TaskState } from "./turnState.js";
+import { accumulateCost } from "./usage.js";
 
 /** The slice of a running task the engine-event handlers touch. */
 export interface EventCtx {
@@ -30,14 +31,15 @@ export const evBase = (spec: EventCtx["spec"]) => ({ runId: spec.runId, roleId: 
 
 async function onUsage(ev: Extract<EngineEvent, { kind: "usage" }>, c: EventCtx, agent: AgentDef): Promise<void> {
   const { spec, deps } = c;
-  const cost = ev.costUsd ?? costOfCall(agent, { in: ev.inTokens, out: ev.outTokens }, undefined);
-  spec.run.accrued += cost;
-  await deps.ledger.record({ runId: spec.runId, roleId: spec.role.id, agentId: agent.id, model: agent.model, billing: agent.billing ?? "reported", inTokens: ev.inTokens, outTokens: ev.outTokens, costUsd: cost });
-  if (deps.costCapUsd > 0 && spec.run.accrued > deps.costCapUsd) {
-    spec.run.costCapped = true;
-    deps.bus.emit({ kind: "cost.limit_reached", ...evBase(spec), capUsd: deps.costCapUsd, accruedUsd: spec.run.accrued });
-    spec.run.controller.abort();
-  }
+  await accumulateCost({
+    run: spec.run,
+    cost: ev.costUsd ?? costOfCall(agent, { in: ev.inTokens, out: ev.outTokens }, undefined),
+    capUsd: deps.costCapUsd,
+    bus: deps.bus,
+    base: evBase(spec),
+    ledger: deps.ledger,
+    entry: { runId: spec.runId, roleId: spec.role.id, agentId: agent.id, model: agent.model, billing: agent.billing ?? "reported", inTokens: ev.inTokens, outTokens: ev.outTokens },
+  });
 }
 
 function onEngineContext(ev: Extract<EngineEvent, { kind: "engine.context" }>, c: EventCtx, agent: AgentDef): void {

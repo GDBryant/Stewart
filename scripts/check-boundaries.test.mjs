@@ -61,6 +61,8 @@ test("integration: over-soft files need softAllow; stale entries fail; --update 
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, "packages/core/src"), { recursive: true });
   copyFileSync(join(here, "check-boundaries.mjs"), join(root, "scripts/check-boundaries.mjs"));
+  mkdirSync(join(root, "scripts/lib"));
+  copyFileSync(join(here, "lib/walk.mjs"), join(root, "scripts/lib/walk.mjs"));
   copyFileSync(join(here, "layers.json"), join(root, "scripts/layers.json"));
   const cfg = JSON.parse(readFileSync(join(here, "boundaries.json"), "utf8"));
   const allow = [{ path: "hosts/fake/src/Kept.kt", reason: "fixture" }];

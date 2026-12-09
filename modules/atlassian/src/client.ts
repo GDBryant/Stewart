@@ -16,6 +16,11 @@ export interface ClientOpts {
 
 export const DEFAULT_MAX_BYTES = 524_288;
 
+/** Browser URL on the site: `baseUrl` (with or without `https://`) + `path` joined verbatim (no slash added or normalized). Internal; not re-exported from api.ts. */
+export function siteUrl(baseUrl: string, path: string): string {
+  return `https://${baseUrl.replace("https://", "")}${path}`;
+}
+
 interface JsonOpts { signal?: AbortSignal; idempotent?: boolean }
 
 /** Stream the response body up to `maxBytes`; throw on overshoot. */
