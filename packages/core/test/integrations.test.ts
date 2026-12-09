@@ -7,6 +7,7 @@ import { atlassianTools } from "@stewart/atlassian";
 import type { ConfigLayer, ConfigStore } from "@stewart/config";
 import type { DebugEntry, DebugSink } from "@stewart/diagnostics";
 import { Core } from "../src/core.js";
+import { resolveToken } from "../src/handlers/integrations.js";
 
 const MYSELF = JSON.stringify({ accountId: "acc-1", displayName: "Conn User", emailAddress: "u@example.com" });
 
@@ -170,6 +171,17 @@ describe("integrations.atlassian", () => {
     await core.attachProject("p3", h3);
     await expect(core.dispatch("integrations.atlassian.connect", { projectId: "p3", site: "acme.atlassian.net", email: "u@example.com", tokenFrom: "env" }))
       .rejects.toThrow(/ATLASSIAN_API_KEY/);
+  });
+
+  it("resolveToken reads .env exactly once and rejects empty/missing/unreadable tokens", async () => {
+    let reads = 0;
+    const mk = (content: string | Error) => ({ trusted: true, host: { files: { read: async () => { reads++; if (content instanceof Error) throw content; return { content }; } } } }) as never;
+    const core = {} as never;
+    expect(await resolveToken(core, mk("ATLASSIAN_API_BASE_URL=x\nATLASSIAN_API_KEY=tok-1\n"), { tokenFrom: "env" })).toBe("tok-1");
+    expect(reads).toBe(1);
+    await expect(resolveToken(core, mk("ATLASSIAN_API_KEY=   \n"), { tokenFrom: "env" })).rejects.toThrow(/ATLASSIAN_API_KEY/);
+    await expect(resolveToken(core, mk("OTHER=1\n"), { tokenFrom: "env" })).rejects.toThrow(/ATLASSIAN_API_KEY/);
+    await expect(resolveToken(core, mk(new Error("nope")), { tokenFrom: "env" })).rejects.toThrow(/ATLASSIAN_API_KEY/);
   });
 
   it("a failed 401 on a live call flips the site via markUnauthenticated; reconnect keeps the stored token", async () => {

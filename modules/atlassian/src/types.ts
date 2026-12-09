@@ -1,5 +1,4 @@
 // Domain types, site/URL validation and typed errors for @stewart/atlassian.
-import { errorMessage } from "@stewart/kernel";
 
 export type AtlassianErrorCode =
   | "InvalidSite" | "NotAuthed" | "NoAccess" | "NotFound" | "RateLimited" | "Upstream" | "Network";
@@ -114,9 +113,4 @@ function confluencePageId(u: URL): string | undefined {
   if (m?.[1]) return m[1];
   if (u.pathname === "/wiki/pages/viewpage.action") return u.searchParams.get("pageId") ?? undefined;
   return undefined;
-}
-
-/** Message of an unknown thrown value, prefixed for tool output. */
-export function atlassianErrorMessage(e: unknown): string {
-  return errorMessage(e);
 }

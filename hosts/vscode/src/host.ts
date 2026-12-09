@@ -107,7 +107,16 @@ export class VsCodeHost implements HostPort {
       return { base64: Buffer.from(data).toString("base64"), size: data.byteLength };
     },
     writeBinary: async (p, b64) => {
-      await vscode.workspace.fs.writeFile(this.fileUri(p), Buffer.from(b64, "base64"));
+      const abs = this.absPath(p);
+      await fs.mkdir(path.dirname(abs), { recursive: true });
+      const tmp = `${abs}.tmp-${process.pid}-${this.writeSeq++}`;
+      try {
+        await fs.writeFile(tmp, Buffer.from(b64, "base64"));
+        await fs.rename(tmp, abs);
+      } catch (e) {
+        await fs.rm(tmp, { force: true }).catch(() => {});
+        throw e;
+      }
     },
     writeAtomic: async (p, content) => {
       const abs = this.absPath(p);

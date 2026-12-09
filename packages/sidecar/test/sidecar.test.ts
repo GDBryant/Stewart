@@ -162,6 +162,22 @@ describe("RpcLink", () => {
     expect(a).toEqual(["proc.output"]);
     expect(b).toEqual(["proc.output"]);
   });
+
+  it("the disposer removes one subscriber; close() clears the rest", () => {
+    const { link } = pair();
+    const a: string[] = [];
+    const b: string[] = [];
+    const offA = link.onNotification((m) => a.push(m));
+    link.onNotification((m) => b.push(m));
+    offA();
+    offA(); // idempotent
+    link.feed('{"method":"x"}\n');
+    expect(a).toEqual([]);
+    expect(b).toEqual(["x"]);
+    link.close();
+    link.feed('{"method":"y"}\n');
+    expect(b).toEqual(["x"]);
+  });
 });
 
 describe("serve", () => {

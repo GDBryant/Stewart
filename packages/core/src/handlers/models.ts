@@ -216,7 +216,7 @@ async function applyToConfig(core: CoreCtx, ctx: ProjectCtx, d: RefreshDecisions
     channels: docItems(ctx, "channels.yaml", ctx.config.channels.map((c) => ({ ...c }))),
   };
   const res = applyDecisions(docs, {
-    addAgents: d.add as unknown as Record<string, unknown>[],
+    addAgents: d.add.map((a) => ({ ...a })),
     removeAgents: d.removeAgents,
     disableChannels: d.disableChannels,
     removeChannels: d.removeChannels,

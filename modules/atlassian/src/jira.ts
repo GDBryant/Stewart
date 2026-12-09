@@ -196,9 +196,3 @@ export async function transitionIssue(client: AtlassianClient, key: string, tran
   await client.postJson(`/rest/api/3/issue/${enc(k)}/transitions`, { transition: { id: transitionId } }, { signal });
 }
 
-/** Guard used by tools: refuse an empty JQL before any network call. */
-export function requireJql(jql: string): string {
-  const j = jql.trim();
-  if (!j) throw new AtlassianError("InvalidSite", "jql must not be empty");
-  return j;
-}

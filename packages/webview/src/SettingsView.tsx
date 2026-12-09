@@ -5,7 +5,6 @@ import type { Store } from "./state.js";
 import { SetupWizard } from "./SetupWizard.js";
 import type { ChannelSummary, AgentSummary, RoleSummary, SkillSummary, SettingsSummary, ConfigReply } from "./bridge.js";
 import type { Field } from "./fields.js";
-import { looksLikeKey } from "./fields.js";
 import { ItemsSection } from "./items.js";
 import { removalImpact } from "./removalImpact.js";
 import { ChannelExtra } from "./channelExtra.js";
@@ -18,8 +17,6 @@ import { SettingsEditor } from "./settingsEditor.js";
 import { QuestionCard } from "./MessageItem.js";
 import { IntegrationsSection } from "./integrationsSection.js";
 import { Spinner } from "./Busy.js";
-
-export { looksLikeKey };
 
 const CHANNEL_FIELDS: Field[] = [
   { key: "id", label: "id" },

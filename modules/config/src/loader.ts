@@ -32,15 +32,15 @@ function parseFile<S extends z.ZodTypeAny>(schema: S, name: string, text: string
   try {
     const doc = parseYaml(text);
     if (doc == null) return undefined;
-    return schema.parse(migrate(name, doc));
+    return schema.parse(addDefaultVersion(name, doc));
   } catch (e) {
     errors.push(`${name}: ${e instanceof Error ? e.message : String(e)}`);
     return undefined;
   }
 }
 
-/** Per-version migrations; v1 is current, older docs get upgraded key-by-key. */
-export function migrate(name: string, doc: unknown): unknown {
+/** Injects the default `version` into an unversioned doc; no other migration exists yet (v1 is current). */
+export function addDefaultVersion(name: string, doc: unknown): unknown {
   if (doc && typeof doc === "object" && !("version" in doc)) return { version: CONFIG_VERSION, ...(doc as object) };
   return doc;
 }

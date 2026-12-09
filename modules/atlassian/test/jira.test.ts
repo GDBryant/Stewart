@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { streamOf, type Fetcher, type FetchResponse } from "@stewart/kernel";
-import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getIssueSummary, getTransitions, myself, requireJql, searchIssues, textToAdf, transitionIssue, updateIssueSummary } from "../src/api.js";
+import { AtlassianClient, AtlassianError, addComment, getComments, getIssue, getIssueSummary, getTransitions, myself, searchIssues, textToAdf, transitionIssue, updateIssueSummary } from "../src/api.js";
 
 const SITE = "https://example.atlassian.net";
 const fx = (n: string) => readFileSync(resolve(import.meta.dirname, `fixtures/${n}`), "utf8");
@@ -276,12 +276,5 @@ describe("updateIssueSummary", () => {
     const e = await updateIssueSummary(c, "BBO-99", "new").catch((x) => x);
     expect(e).toBeInstanceOf(AtlassianError);
     expect(e.code).toBe("NoAccess");
-  });
-});
-
-describe("requireJql", () => {
-  it("refuses an empty JQL", () => {
-    expect(() => requireJql("  ")).toThrow("jql must not be empty");
-    expect(requireJql("project = X")).toBe("project = X");
   });
 });

@@ -35,13 +35,6 @@ async function must(c: Ctx, argv: string[], env?: Record<string, string>): Promi
   return r.out;
 }
 
-function lines(out: string): string[] {
-  return out
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-}
-
 /** NUL-separated git listings: space and non-ASCII paths stay intact. */
 function nulLines(out: string): string[] {
   return out.split("\0").filter((l) => l.length > 0);

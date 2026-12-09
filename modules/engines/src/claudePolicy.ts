@@ -42,8 +42,6 @@ interface PasswordsStamp {
   channel: string;
 }
 
-const passwordsOn = (turn: EngineTurn): boolean => turn.channel.policyRules.includes("passwords");
-
 /** Forget the CLI session, what it saw, and its passwords stamp (all three together). */
 export function dropCliContext(state: Record<string, unknown>): void {
   delete state.cliSessionId;
@@ -56,7 +54,7 @@ export function dropCliContext(state: Record<string, unknown>): void {
  * starts a fresh CLI session with a recap of the sanitized transcript. With the rule off the stamp is no longer trusted.
  */
 export function trustCliContext(turn: EngineTurn): void {
-  if (!passwordsOn(turn)) {
+  if (!policyOn(turn)) {
     delete turn.state[STAMP];
     return;
   }
@@ -67,7 +65,7 @@ export function trustCliContext(turn: EngineTurn): void {
 
 /** Bind the stamp to the CLI session the init event reported (only while `passwords` is on). */
 export function stampCliSession(turn: EngineTurn, session: string): void {
-  if (passwordsOn(turn)) turn.state[STAMP] = { session, channel: turn.channel.cfg.id } satisfies PasswordsStamp;
+  if (policyOn(turn)) turn.state[STAMP] = { session, channel: turn.channel.cfg.id } satisfies PasswordsStamp;
   else delete turn.state[STAMP];
 }
 

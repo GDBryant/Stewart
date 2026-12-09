@@ -176,9 +176,20 @@ class WorkspaceFiles(private val project: Project) {
     }
 
     fun writeBinary(path: String, base64: String): JsonElement {
-        val f = resolve(path)
-        f.parentFile?.mkdirs()
-        f.writeBytes(java.util.Base64.getDecoder().decode(base64))
+        val target = resolve(path)
+        target.parentFile?.mkdirs()
+        val tmp = File(target.parentFile, "${target.name}.tmp-${System.nanoTime()}-${atomicCounter.incrementAndGet()}")
+        try {
+            tmp.writeBytes(java.util.Base64.getDecoder().decode(base64))
+            try {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            throw e
+        }
         return JsonObject(emptyMap())
     }
 

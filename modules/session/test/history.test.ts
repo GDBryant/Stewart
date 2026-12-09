@@ -55,6 +55,16 @@ describe("ChatHistoryStore", () => {
     expect(loaded?.[0].images).toEqual([PNG, PNG]);
   });
 
+  it("drops and deletes an image whose bytes no longer match its sha256 name (torn write)", async () => {
+    const { store, files } = mkStore();
+    await store.save("s1", [{ role: "user", content: "see", images: [PNG] }], 1);
+    const key = Object.keys(files).find((k) => k.includes("-images/"))!;
+    files[key] = `\0b64:${Buffer.from("truncated").toString("base64")}`;
+    const loaded = await store.load("s1");
+    expect(loaded?.[0].images ?? []).toEqual([]);
+    expect(key in files).toBe(false);
+  });
+
   it("stores a mislabeled image under its sniffed type and extension", async () => {
     const { store, files } = mkStore();
     const jpegAsPng = `data:image/png;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0]).toString("base64")}`;

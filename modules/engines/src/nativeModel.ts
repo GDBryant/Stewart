@@ -8,6 +8,7 @@ import type { EngineEvent, EngineTurn } from "./types.js";
 import { forNative } from "./nativeMessages.js";
 import { RETRY_DELAYS_MS, retryable, sleep } from "./modelRetry.js";
 import { OVERRUN_CHARS, ReasoningPolicy } from "./reasoningPolicy.js";
+import { policyOn } from "./claudePolicy.js";
 
 export interface ModelOut {
   calls: ToolCall[];
@@ -87,10 +88,6 @@ async function* streamCut(turn: EngineTurn, out: ModelOut, mode: Mode, cut: Abor
   }
 }
 
-function passwordsOn(turn: EngineTurn): boolean {
-  return turn.channel.policyRules.includes("passwords");
-}
-
 function safeText(text: string): string {
   const s = sanitizeText(text);
   if (s.status === "uninspectable") return "[message withheld by business policy: passwords]";
@@ -138,7 +135,7 @@ function* deltaEvent(buffered: boolean, ev: ChatEvent, out: ModelOut): Generator
 }
 
 function* modelEvent(turn: EngineTurn, ev: ChatEvent, out: ModelOut): Generator<EngineEvent, void> {
-  const buffered = passwordsOn(turn);
+  const buffered = policyOn(turn);
   if (ev.kind === "tool_calls") out.calls.push(...ev.calls);
   else if (ev.kind === "done") yield* doneEvent(buffered, ev, out);
   else yield* deltaEvent(buffered, ev, out);
@@ -203,7 +200,7 @@ export async function* modelTurn(turn: EngineTurn, policy: ReasoningPolicy, repo
 }
 
 function screenNewCalls(turn: EngineTurn, out: ModelOut): { calls: ToolCall[]; content: string; events: EngineEvent[] } {
-  if (!passwordsOn(turn)) return { calls: out.calls, content: out.content, events: [] };
+  if (!policyOn(turn)) return { calls: out.calls, content: out.content, events: [] };
   const calls: ToolCall[] = [];
   const events: EngineEvent[] = [];
   let omitted = 0;

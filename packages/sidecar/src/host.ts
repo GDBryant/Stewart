@@ -55,12 +55,13 @@ function remoteProcess(link: RpcLink, argv: string[], opts: { cwd: string; env?:
     resolveDone = res;
   });
 
-  link.onNotification((method, params) => {
+  const off = link.onNotification((method, params) => {
     const p = params as { handle?: string; data?: string; code?: number };
     if (p?.handle !== handle) return;
     if (method === "proc.output" && typeof p.data === "string") opts.onData(p.data);
     if (method === "proc.exit" && !exited) {
       exited = true;
+      off(); // the host drains output before proc.exit, so nothing for this handle follows
       resolveDone({ code: p.code ?? -1 });
     }
   });
@@ -68,6 +69,7 @@ function remoteProcess(link: RpcLink, argv: string[], opts: { cwd: string; env?:
   void link.request("host.proc.run", { handle, argv, cwd: opts.cwd, env: opts.env }).catch((e: unknown) => {
     if (!exited) {
       exited = true;
+      off();
       const cause = `cannot start ${argv[0]}: ${e instanceof Error ? e.message : String(e)}`;
       opts.onData(`${cause}\n`);
       resolveDone({ code: -1, cause });

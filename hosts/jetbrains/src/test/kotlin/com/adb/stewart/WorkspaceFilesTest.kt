@@ -278,6 +278,15 @@ class WorkspaceFilesTest : BasePlatformTestCase() {
         assertEquals(abs, files().resolve(abs.path))
     }
 
+    fun testWriteBinaryIsAtomicAndLeavesNoTempFile() {
+        val f = files()
+        f.writeBinary("bin/z.png", "AQID")
+        f.writeBinary("bin/z.png", "BAUG") // replaces whole
+        assertEquals("BAUG", f.readBinary("bin/z.png")["base64"]!!.jsonPrimitive.content)
+        val leftovers = File(project.basePath, "bin").list()!!.filter { it.contains(".tmp-") }
+        assertTrue(leftovers.isEmpty())
+    }
+
     fun testBinaryRoundTripOnDisk() {
         val f = files()
         f.writeBinary("bin/y.png", "AQID")

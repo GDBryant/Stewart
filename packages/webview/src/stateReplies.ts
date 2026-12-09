@@ -132,7 +132,7 @@ export class StoreReplies {
     (this.replyHandlers[m.type] as (m: Reply) => void)(m);
   }
 
-  /** The session wrote channels.yaml (or refused): show any error and refresh the config so the channel list updates. */
+  /** Bypass toggled: patch the flag; turning it on auto-approves (once) every pending approval. */
   private onBypass(on: boolean): void {
     const pending = this.host.getState().approvals;
     this.host.patch(on ? { bypass: on, approvals: [] } : { bypass: on });

@@ -75,15 +75,6 @@ export async function putPage(client: AtlassianClient, pageId: string, w: PageWr
   return { version: typeof put?.version?.number === "number" ? put.version.number : w.previousVersion + 1 };
 }
 
-/** Convenience: getPageWriteState then putPage (no user-confirmation seam — tools use the split pair). */
-export async function updatePage(
-  client: AtlassianClient, pageId: string, args: { title: string; storage: string }, signal?: AbortSignal,
-): Promise<{ version: number; previousVersion: number; previousBodyWasEmpty: boolean }> {
-  const st = await getPageWriteState(client, pageId, signal);
-  const { version } = await putPage(client, pageId, { ...st, ...args }, signal);
-  return { version, previousVersion: st.previousVersion, previousBodyWasEmpty: st.previousBodyWasEmpty };
-}
-
 /** GET /wiki/rest/api/content/{id}?expand=space,version,body.storage (v1) — the v2 pages endpoint omits `space`
  *  and, for some pages, `body.storage` (verified live 2026-12-07); v1 carries both.
  *  Storage XHTML converted to text; `body` null when the storage value is absent (do not guess). */

@@ -77,6 +77,15 @@ export function envImportFrom(text: string): EnvImport {
   };
 }
 
+/** Raw ENV_TOKEN value from .env text (core-internal; never part of the EnvImport sent to the webview, D15). */
+function envTokenFrom(text: string): string | undefined {
+  for (const line of text.split(/\r?\n/)) {
+    const kv = parseEnvLine(line);
+    if (kv?.[0] === ENV_TOKEN) return kv[1];
+  }
+  return undefined;
+}
+
 /** Token for a connect request: explicit param, or re-read from .env with `tokenFrom: "env"` (D15). */
 export async function resolveToken(core: CoreCtx, ctx: Pick<ProjectCtx, "trusted" | "host">, params: { token?: string; tokenFrom?: "env" }): Promise<string> {
   if (params.token !== undefined && params.tokenFrom !== undefined) throw new Error("pass either token or tokenFrom, not both");
@@ -87,14 +96,15 @@ export async function resolveToken(core: CoreCtx, ctx: Pick<ProjectCtx, "trusted
   }
   if (params.tokenFrom !== "env") throw new Error("pass either token or tokenFrom: \"env\"");
   if (!ctx.trusted) throw new Error("Import needs a trusted workspace");
-  const env = await readAtlassianEnv(ctx);
-  if (!env.hasToken) throw new Error(`no ${ENV_TOKEN} in .env`);
-  const line = (await ctx.host.files.read(".env")).content
-    .split(/\r?\n/)
-    .map((l) => parseEnvLine(l))
-    .find((kv) => kv?.[0] === ENV_TOKEN);
-  if (!line || !line[1].trim()) throw new Error(`no ${ENV_TOKEN} in .env`);
-  return line[1];
+  let text: string;
+  try {
+    text = (await ctx.host.files.read(".env")).content; // single read: the check and the token come from the same text
+  } catch {
+    throw new Error(`no ${ENV_TOKEN} in .env`);
+  }
+  const token = envTokenFrom(text);
+  if (!token?.trim()) throw new Error(`no ${ENV_TOKEN} in .env`);
+  return token;
 }
 
 /** Persist the sites list into the user settings.yaml, preserving every other key (SelfWriteGuard-recorded). */

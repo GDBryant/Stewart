@@ -136,10 +136,6 @@ export class StreamAccumulator {
   }
 }
 
-/**
- * POST a chat request and return the streaming body. Handles connection errors,
- * non-200 statuses (429 → ChannelError with retry-after), debug records, empty bodies.
- */
 /** Who is calling: channel deps plus the provider/model labels used in debug records. */
 export interface StreamCallCtx {
   deps: ChannelDeps;
@@ -156,6 +152,10 @@ async function fetchOrRecord(ctx: StreamCallCtx, url: string, init: { headers: R
   }
 }
 
+/**
+ * POST a chat request and return the streaming body. Handles connection errors,
+ * non-200 statuses (429 → ChannelError with retry-after), debug records, empty bodies.
+ */
 export async function postForStream(
   ctx: StreamCallCtx,
   url: string,

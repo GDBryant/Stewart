@@ -1,7 +1,7 @@
 import type { RunEvent } from "@stewart/protocol";
 import type { Inbound, SetupProbeSnapshot } from "./bridge.js";
 import type { ActivityEntry, ChatItem, HandlerHost, PlanState, State, TaskRow } from "./stateTypes.js";
-import { applyMilestone, finishedItems, mergeMilestones, planCardItem, planSettled, settlePlanIfFinished, settledPlan } from "./runFinished.js";
+import { applyMilestone, finishedItems, mergeMilestones, planCardItem, planSettled, settlePlanIfFinished } from "./runFinished.js";
 import { appendDelta, closeSegment } from "./segments.js";
 import { StoreReplies } from "./stateReplies.js";
 

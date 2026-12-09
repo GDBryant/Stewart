@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -75,6 +75,23 @@ describe("files.read / readBack", () => {
   it("throws file not found for a missing file", async () => {
     const h = hostAt();
     await expect(h.files.read("ghost.txt")).rejects.toThrow("file not found");
+  });
+});
+
+describe("files.writeBinary", () => {
+  it("writes bytes via temp+rename, creating parents and leaving no temp file", async () => {
+    const h = hostAt();
+    await h.files.writeBinary("img/a.bin", Buffer.from([0, 1, 2, 255]).toString("base64"));
+    expect([...readFileSync(join(root, "img/a.bin"))]).toEqual([0, 1, 2, 255]);
+    expect(readdirSync(join(root, "img")).filter((f) => f.includes(".tmp-"))).toEqual([]);
+  });
+
+  it("replaces an existing file whole and cleans up when the rename fails", async () => {
+    mkdirSync(join(root, "d"), { recursive: true });
+    mkdirSync(join(root, "d/target")); // a directory at the target path makes rename fail
+    const h = hostAt();
+    await expect(h.files.writeBinary("d/target", "AQID")).rejects.toThrow();
+    expect(readdirSync(join(root, "d")).filter((f) => f.includes(".tmp-"))).toEqual([]);
   });
 });
 

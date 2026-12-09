@@ -26,7 +26,7 @@ export {
 export { adfToText, textToAdf } from "./adf.js";
 export { markdownToAdf } from "./adf-md.js";
 export { storageToText } from "./storage.js";
-export { listChildren, getPage, searchPages, updatePage, getPageWriteState, putPage, type PageWriteState, type PageWrite } from "./confluence.js";
+export { listChildren, getPage, searchPages, getPageWriteState, putPage, type PageWriteState, type PageWrite } from "./confluence.js";
 export { markdownToStorageXml, xmlEscape } from "./storage-xml.js";
 export {
   addComment,
@@ -37,7 +37,6 @@ export {
   getIssueSummary,
   getTransitions,
   myself,
-  requireJql,
   searchIssues,
   transitionIssue,
   updateIssueDescription,

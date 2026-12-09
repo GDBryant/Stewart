@@ -52,12 +52,6 @@ function err(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function bytesToB64(bytes: Uint8Array): string {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
 /**
  * Per-project chat sessions under `<stateDir>/history/`. Writes are atomic;
  * an unreadable session is quarantined as `.corrupt`. Images live in a
@@ -159,13 +153,24 @@ export class ChatHistoryStore {
     for (const img of images ?? []) {
       if (!SAFE_IMAGE.test(img.file)) continue;
       try {
-        const { base64 } = await this.host.files.readBinary(`${this.imagesDir(sessionId)}/${img.file}`);
+        const path = `${this.imagesDir(sessionId)}/${img.file}`;
+        const { base64 } = await this.host.files.readBinary(path);
+        if (!(await this.imageIntact(img.file, base64))) {
+          this.host.log(`history: image ${img.file} fails its sha256 check, dropped`);
+          await this.host.files.delete(path).catch(() => {});
+          continue;
+        }
         out.push(`data:${img.mediaType};base64,${base64}`);
       } catch {
         /* missing image file: keep the placeholder name */
       }
     }
     return out;
+  }
+
+  /** An image file is named by the sha256 of its bytes; a torn write no longer matches. */
+  private async imageIntact(file: string, base64: string): Promise<boolean> {
+    return (await sha256Hex(b64ToBytes(base64))) === file.slice(0, 64);
   }
 
   /** Move a corrupt session to `.corrupt`. The original is deleted only after the backup write succeeds;
@@ -236,5 +241,3 @@ export class ChatHistoryStore {
 export function storedMediaType(img: StoredImage): string {
   return img.mediaType || mediaTypeFor(img.file) || "image/png";
 }
-
-export { bytesToB64 as imgBytesToB64 };

@@ -40,8 +40,13 @@ export class RpcLink {
     this.requestHandler = h;
   }
 
-  onNotification(h: NotificationHandler): void {
+  /** Register a notification handler; the returned function removes it. */
+  onNotification(h: NotificationHandler): () => void {
     this.notificationHandlers.push(h);
+    return () => {
+      const i = this.notificationHandlers.indexOf(h);
+      if (i >= 0) this.notificationHandlers.splice(i, 1);
+    };
   }
 
   notify(method: string, params?: unknown): void {
@@ -81,6 +86,7 @@ export class RpcLink {
 
   close(reason = "closed"): void {
     this.closed = true;
+    this.notificationHandlers.length = 0;
     this.fail(new Error(reason));
   }
 
