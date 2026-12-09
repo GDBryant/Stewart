@@ -330,21 +330,24 @@ class SidecarSupervisorTest {
             r.newProcess()
         }
         val t1 = thread { rig.supervisor.start() }
-        val secondDone = CountDownLatch(1)
-        val t2 = thread {
-            rig.supervisor.start()
-            secondDone.countDown()
-        }
         try {
             assertTrue(entered.await(5, TimeUnit.SECONDS))
-            assertTrue(secondDone.await(5, TimeUnit.SECONDS))
+            val secondDone = CountDownLatch(1)
+            val t2 = thread {
+                rig.supervisor.start()
+                secondDone.countDown()
+            }
+            try {
+                assertTrue(secondDone.await(5, TimeUnit.SECONDS))
+            } finally {
+                t2.join(5_000)
+            }
+            assertTrue(!t2.isAlive)
         } finally {
             release.countDown()
         }
         t1.join(5_000)
-        t2.join(5_000)
         assertTrue(!t1.isAlive)
-        assertTrue(!t2.isAlive)
         assertEquals(1, rig.launches.get())
         assertEquals(SupervisorState.RUNNING, rig.supervisor.state)
     }
