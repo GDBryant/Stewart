@@ -119,6 +119,8 @@ export interface HandlerHost {
 export interface State {
   items: ChatItem[];
   tasks: TaskRow[];
+  /** Item the tasks card renders after; anchored where the first task.created arrived so the report stays at the bottom. */
+  tasksAnchor?: string;
   plan?: PlanState;
   cost?: CostState;
   busyRunId?: string;

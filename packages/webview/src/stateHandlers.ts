@@ -2,7 +2,7 @@ import type { RunEvent } from "@stewart/protocol";
 import type { Inbound, SetupProbeSnapshot } from "./bridge.js";
 import type { ActivityEntry, ChatItem, HandlerHost, PlanState, State, TaskRow } from "./stateTypes.js";
 import { applyMilestone, finishedItems, mergeMilestones, planCardItem, planSettled, settlePlanIfFinished } from "./runFinished.js";
-import { appendDelta, closeSegment } from "./segments.js";
+import { appendDelta, closeSegment, lastRunIndex } from "./segments.js";
 import { StoreReplies } from "./stateReplies.js";
 
 type EventHandlers = { [K in RunEvent["kind"]]?: (ev: Extract<RunEvent, { kind: K }>) => void };
@@ -11,7 +11,7 @@ type EventHandlers = { [K in RunEvent["kind"]]?: (ev: Extract<RunEvent, { kind: 
 export class StoreHandlers {
   private eventHandlers: EventHandlers = {
     "run.started": (ev) => {
-      this.patch({ busyRunId: ev.runId, lastRunId: ev.runId, tasks: [], cost: undefined });
+      this.patch({ busyRunId: ev.runId, lastRunId: ev.runId, tasks: [], tasksAnchor: undefined, cost: undefined });
       // Open the assistant turn immediately so steps and the files-changed footer have a home
       // even when the run produces no text deltas.
       this.host.mutateAssistant(ev.runId, (it) => {
@@ -77,7 +77,7 @@ export class StoreHandlers {
     "chat.cleared": (ev) => {
       if (ev.sessionId !== undefined && this.state.sessionId !== undefined && ev.sessionId !== this.state.sessionId) return;
       this.pendingTools.clear();
-      this.patch({ items: [], tasks: [], cost: undefined, plan: undefined, busyRunId: undefined, sessionId: undefined, questions: [], approvals: [] });
+      this.patch({ items: [], tasks: [], tasksAnchor: undefined, cost: undefined, plan: undefined, busyRunId: undefined, sessionId: undefined, questions: [], approvals: [] });
     },
     "run.finished": (ev) => this.onRunFinished(ev),
   };
@@ -204,6 +204,7 @@ export class StoreHandlers {
       case "task.created":
         return this.patch({
           tasks: [...this.state.tasks, { taskId: ev.taskId ?? "", roleId: ev.roleId ?? "", title: ev.title, status: "pending" }],
+          tasksAnchor: this.state.tasksAnchor ?? this.state.items.at(-1)?.id,
         });
       case "task.started":
         return this.patchTask(ev.taskId, (t) => ({ status: "running", agentId: ev.agentId ?? t.agentId, startedAt: Date.now() }));
@@ -245,6 +246,8 @@ export class StoreHandlers {
 
   private onRunFinished(ev: Extract<RunEvent, { kind: "run.finished" }>): void {
     const items = finishedItems(this.state.items, ev, () => this.host.nextItemSeq());
+    const lastIdx = lastRunIndex(items, ev.runId);
+    const tasksAnchor = lastIdx >= 0 && items[lastIdx].id === this.state.tasksAnchor ? items[lastIdx - 1]?.id : this.state.tasksAnchor;
     // Safety net (P2): a live plan whose milestones all settled (done/failed) before this run ended
     // is archived into the transcript instead of staying pinned (covers cores that predate the
     // plan.completed / plan.failed events). A plan with pending milestones (resumable) is untouched.
@@ -261,7 +264,7 @@ export class StoreHandlers {
           ? { ...t, status: "failed" as const, summary: t.summary ?? (ev.status === "cancelled" ? "cancelled" : "run ended") }
           : t,
       );
-    this.patch({ items: settled, plan, tasks, busyRunId: undefined, lastRunId: ev.runId });
+    this.patch({ items: settled, plan, tasks, tasksAnchor, busyRunId: undefined, lastRunId: ev.runId });
   }
 }
 

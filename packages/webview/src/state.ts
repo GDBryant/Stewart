@@ -128,7 +128,7 @@ export class Store {
   }
   newSession(): void {
     if (this.sessionLocked()) return;
-    this.patch({ sessionId: undefined, items: [], historyOpen: false, plan: undefined, tasks: [], cost: undefined, questions: [], approvals: [] });
+    this.patch({ sessionId: undefined, items: [], historyOpen: false, plan: undefined, tasks: [], tasksAnchor: undefined, cost: undefined, questions: [], approvals: [] });
   }
   cancel(): void {
     if (this.state.busyRunId) this.bridge.post({ type: "chat.cancel", runId: this.state.busyRunId });

@@ -211,6 +211,7 @@ export class StoreReplies {
       historyOpen: false,
       view: "chat",
       tasks: [],
+      tasksAnchor: undefined,
       cost: undefined,
       busyRunId: undefined,
       plan: plan?.active ? plan : undefined,

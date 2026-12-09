@@ -235,6 +235,55 @@ describe("webview chat", () => {
     expect(screen.getByText("second-task")).toBeTruthy();
   });
 
+  it("renders the tasks card above the run's final report", () => {
+    const { bridge } = mk();
+    act(() => {
+      bridge.inbound(ev("run.started", { title: "x" }));
+      bridge.inbound(ev("task.created", { taskId: "t1", roleId: "code-writer", title: "write a.ts" }));
+      bridge.inbound(ev("text_delta", { seq: 0, text: "step" }));
+      bridge.inbound(ev("tool.request", { callId: "c1", tool: "ReadFile", args: {}, category: "READ" }));
+      bridge.inbound(ev("tool.outcome", { callId: "c1", ok: true, summary: "read a.ts" }));
+      bridge.inbound(ev("text_delta", { seq: 1, text: "final report" }));
+      bridge.inbound(ev("run.finished", { status: "done" }));
+    });
+    const tasksEl = document.querySelector(".card.tasks") as HTMLElement;
+    const reportEl = screen.getByText("final report");
+    expect(tasksEl).toBeTruthy();
+    expect(tasksEl.compareDocumentPosition(reportEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the tasks card above the files-changed footer when the run ends without tail text", () => {
+    const { bridge, store } = mk();
+    act(() => store.composer.send("go"));
+    act(() => {
+      bridge.inbound(ev("run.started", { title: "x" }));
+      bridge.inbound(ev("task.created", { taskId: "t1", roleId: "code-writer", title: "write a.ts" }));
+      bridge.inbound(ev("tool.request", { callId: "c1", tool: "ReadFile", args: {}, category: "READ" }));
+      bridge.inbound(ev("tool.outcome", { callId: "c1", ok: true, summary: "read a.ts" }));
+      bridge.inbound(ev("run.finished", { status: "done", outcome: { changed: ["a.ts"], verified: "none" } }));
+    });
+    const tasksEl = document.querySelector(".card.tasks") as HTMLElement;
+    const footerEl = document.querySelector(".files-changed") as HTMLElement;
+    expect(tasksEl).toBeTruthy();
+    expect(footerEl).toBeTruthy();
+    expect(tasksEl.compareDocumentPosition(footerEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the tasks card above an unsplit report when the run has no tool steps", () => {
+    const { bridge, store } = mk();
+    act(() => store.composer.send("go"));
+    act(() => {
+      bridge.inbound(ev("run.started", { title: "x" }));
+      bridge.inbound(ev("task.created", { taskId: "t1", roleId: "code-writer", title: "write a.ts" }));
+      bridge.inbound(ev("text_delta", { seq: 0, text: "only report" }));
+      bridge.inbound(ev("run.finished", { status: "done" }));
+    });
+    const tasksEl = document.querySelector(".card.tasks") as HTMLElement;
+    const reportEl = screen.getByText("only report");
+    expect(tasksEl).toBeTruthy();
+    expect(tasksEl.compareDocumentPosition(reportEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("renders the cost panel with per-role cost and overshoot", () => {
     const { bridge } = mk();
     act(() => {

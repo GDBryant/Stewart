@@ -1,5 +1,6 @@
+import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Store } from "./state.js";
+import type { State, Store } from "./state.js";
 import { Composer } from "./Composer.js";
 import { activeLeadId } from "./rolesSection.js";
 import { MessageItem, ApprovalCard, QuestionCard } from "./MessageItem.js";
@@ -9,21 +10,24 @@ export function ChatView({ store }: { store: Store }) {
   const endRef = useRef<HTMLDivElement>(null);
   useEffect(() => endRef.current?.scrollIntoView?.({ block: "end" }), [s.items.length, s.items.at(-1)?.text, s.items.at(-1)?.activity.length]);
   const approve: Store["approve"] = (approvalId, grant) => store.approve(approvalId, grant);
+  const anchored = s.tasksAnchor !== undefined && s.items.some((i) => i.id === s.tasksAnchor);
   return (
     <div class="chat">
       <ChatBar store={store} />
       {s.historyOpen ? <HistoryPanel store={store} /> : null}
       <div class="items">
-        {s.items.map((it) =>
-          it.plan ? (
-            <PlanCard key={it.id} plan={it.plan} store={store} />
-          ) : (
-            <MessageItem key={it.id} item={it} onRevertTurn={() => store.revert("turn")} onOpenFile={(p) => store.openFileDiff(p, it.filesBaseline)} />
-          ),
-        )}
+        {s.items.map((it) => (
+          <Fragment key={it.id}>
+            {it.plan ? (
+              <PlanCard plan={it.plan} store={store} />
+            ) : (
+              <MessageItem item={it} onRevertTurn={() => store.revert("turn")} onOpenFile={(p) => store.openFileDiff(p, it.filesBaseline)} />
+            )}
+            {it.id === s.tasksAnchor ? <TaskBlocks tasks={s.tasks} /> : null}
+          </Fragment>
+        ))}
         {s.plan ? <PlanCard plan={s.plan} store={store} /> : null}
-        {s.tasks.some((t) => t.status === "running") ? <ActiveTasks tasks={s.tasks} /> : null}
-        {s.tasks.length ? <TaskCard tasks={s.tasks} /> : null}
+        {!anchored ? <TaskBlocks tasks={s.tasks} /> : null}
         {s.cost ? <CostCard cost={s.cost} /> : null}
         {s.approvals.map((a) => (
           <ApprovalCard key={a.approvalId} approval={a} onApprove={approve} />
@@ -114,6 +118,15 @@ export function fmtElapsed(ms: number): string {
   const h = Math.floor(m / 60);
   const pad = (n: number) => String(n).padStart(2, "0");
   return h ? `${h}:${pad(m % 60)}:${pad(sec % 60)}` : `${m}:${pad(sec % 60)}`;
+}
+
+function TaskBlocks({ tasks }: { tasks: State["tasks"] }) {
+  return (
+    <Fragment>
+      {tasks.some((t) => t.status === "running") ? <ActiveTasks tasks={tasks} /> : null}
+      {tasks.length ? <TaskCard tasks={tasks} /> : null}
+    </Fragment>
+  );
 }
 
 function ActiveTasks({ tasks }: { tasks: { taskId: string; roleId: string; agentId?: string; title: string; status: string; startedAt?: number }[] }) {
