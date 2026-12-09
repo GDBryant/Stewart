@@ -1,8 +1,8 @@
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
-import { procRun } from "../src/procRun.js";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { killChildTree, procRun } from "../src/procRun.js";
 
 beforeAll(() => {
   const script = join(mkdtempSync(join(tmpdir(), "stewart-shell-")), "sh");
@@ -50,5 +50,53 @@ describe("procRun", () => {
     });
     expect(await proc.done).toEqual({ code: 0 });
     expect(out).toContain("fromshell");
+  });
+});
+
+describe("killChildTree", () => {
+  it("never signals a process group when pid is unset", () => {
+    const kill = vi.fn();
+    const killFn = vi.fn();
+    killChildTree({ pid: undefined, kill }, "linux", killFn as never);
+    expect(killFn).not.toHaveBeenCalled();
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("kills the negative pid group on POSIX", () => {
+    const kill = vi.fn();
+    const killFn = vi.fn();
+    killChildTree({ pid: 42, kill }, "linux", killFn as never);
+    expect(killFn).toHaveBeenCalledWith(-42, "SIGKILL");
+    expect(kill).not.toHaveBeenCalled();
+  });
+
+  it("falls back to child.kill when the group kill throws", () => {
+    const kill = vi.fn();
+    killChildTree({ pid: 42, kill }, "linux", (() => { throw new Error("ESRCH"); }) as never);
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("uses child.kill on Windows", () => {
+    const kill = vi.fn();
+    const killFn = vi.fn();
+    killChildTree({ pid: 42, kill }, "win32", killFn as never);
+    expect(killFn).not.toHaveBeenCalled();
+    expect(kill).toHaveBeenCalledWith("SIGKILL");
+  });
+});
+
+describe("procRun output tail", () => {
+  it("delivers all output before done resolves", async () => {
+    let out = "";
+    const proc = procRun([process.execPath, "-e", "process.stdout.write('x'.repeat(200000))"], { cwd: "/", onData: (d) => (out += d) });
+    await proc.done;
+    expect(out.length).toBe(200000);
+  });
+
+  it("killTree kills a detached child and its group", async () => {
+    const proc = procRun([process.execPath, "-e", "setInterval(()=>{},1000)"], { cwd: "/", onData: () => {} });
+    await new Promise((r) => setTimeout(r, 400));
+    await proc.killTree();
+    expect((await proc.done).cause).toContain("SIGKILL");
   });
 });

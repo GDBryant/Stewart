@@ -56,7 +56,7 @@ class ProcessRegistry(private val notify: (String, JsonObject) -> Unit) {
             throw e
         }
         handles[handle] = p
-        thread(name = "stewart-proc-out-$handle", isDaemon = true) {
+        val reader = thread(name = "stewart-proc-out-$handle", isDaemon = true) {
             try {
                 val reader = p.inputStream.bufferedReader(Charsets.UTF_8)
                 val buf = CharArray(8192)
@@ -79,6 +79,8 @@ class ProcessRegistry(private val notify: (String, JsonObject) -> Unit) {
                 -1
             }
             handles.remove(handle)
+            // Drain output first so trailing proc.output never arrives after proc.exit.
+            try { reader.join(2000) } catch (_: InterruptedException) { }
             notify("proc.exit", buildJsonObject {
                 put("handle", JsonPrimitive(handle))
                 put("code", JsonPrimitive(code))

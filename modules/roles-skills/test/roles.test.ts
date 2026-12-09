@@ -19,6 +19,25 @@ describe("matchGlob", () => {
     expect(matchGlob("assets/*.svg", "assets/x.svg")).toBe(true);
     expect(matchGlob("assets/*.svg", "assets/a/b.svg")).toBe(false);
   });
+
+  it("`**/` also matches zero directories (root-level files)", () => {
+    expect(matchGlob("**/*.md", "README.md")).toBe(true);
+    expect(matchGlob("**/*.md", "a/b/foo.md")).toBe(true);
+    expect(matchGlob("**/test/**", "test/a.ts")).toBe(true);
+    expect(matchGlob("**/test/**", "src/test/a.ts")).toBe(true);
+    expect(matchGlob("**/*.test.ts", "a.test.ts")).toBe(true);
+    expect(matchGlob("**/test_*", "test_x.py")).toBe(true);
+    expect(matchGlob("**/x.ts", "x.ts")).toBe(true);
+    expect(matchGlob("**/x.ts", "a/x.ts")).toBe(true);
+  });
+
+  it("`**/` does not over-match", () => {
+    expect(matchGlob("**/*.md", "foo/md")).toBe(false);
+    expect(matchGlob("**/*.md", "a.mdx")).toBe(false);
+    expect(matchGlob("**/x.ts", "ax.ts")).toBe(false);
+    expect(matchGlob("**/test/**", "attest/a.ts")).toBe(false);
+    expect(matchGlob("*.md", "a/b.md")).toBe(false);
+  });
 });
 
 describe("validateRoles", () => {

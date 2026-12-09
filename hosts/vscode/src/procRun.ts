@@ -1,6 +1,20 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { withShellEnv, withStartRetry, type ProcessHandle, type ProcessPort } from "@stewart/core";
 
+/** SIGKILL the child's process group (POSIX); never signals our own group when pid is unset. */
+export function killChildTree(child: Pick<ChildProcess, "pid" | "kill">, platform: string = process.platform, killFn: typeof process.kill = process.kill): void {
+  const pid = child.pid;
+  if (!pid || platform === "win32") {
+    child.kill("SIGKILL");
+    return;
+  }
+  try {
+    killFn(-pid, "SIGKILL");
+  } catch {
+    child.kill("SIGKILL"); // ESRCH or EPERM: fall back to the direct child
+  }
+}
+
 function rawRun(argv: string[], opts: { cwd: string; env?: Record<string, string>; onData(d: string): void }): ProcessHandle {
   const child: ChildProcess = spawn(argv[0], argv.slice(1), {
     cwd: opts.cwd,
@@ -8,12 +22,13 @@ function rawRun(argv: string[], opts: { cwd: string; env?: Record<string, string
     shell: false,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
+    detached: process.platform !== "win32", // own process group so killTree never targets the host's
   });
   child.stdout?.on("data", (d) => opts.onData(String(d)));
   child.stderr?.on("data", (d) => opts.onData(String(d)));
   let settled = false;
   const done = new Promise<{ code: number; cause?: string }>((res) => {
-    child.on("exit", (code, signal) => {
+    child.on("close", (code, signal) => {
       if (settled) return;
       settled = true;
       res(code !== null ? { code } : signal ? { code: -1, cause: `killed by signal ${signal}` } : { code: -1 });
@@ -27,13 +42,7 @@ function rawRun(argv: string[], opts: { cwd: string; env?: Record<string, string
   });
   return {
     cancel: () => child.kill("SIGTERM"),
-    killTree: async () => {
-      try {
-        process.kill(-(child.pid ?? 0), "SIGKILL");
-      } catch {
-        child.kill("SIGKILL");
-      }
-    },
+    killTree: async () => killChildTree(child),
     done,
   };
 }
