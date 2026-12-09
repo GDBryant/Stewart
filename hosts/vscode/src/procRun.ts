@@ -15,6 +15,12 @@ export function killChildTree(child: Pick<ChildProcess, "pid" | "kill">, platfor
   }
 }
 
+const CLOSE_GRACE_MS = 2000;
+
+function exitResult(code: number | null, signal: NodeJS.Signals | null): { code: number; cause?: string } {
+  return code !== null ? { code } : signal ? { code: -1, cause: `killed by signal ${signal}` } : { code: -1 };
+}
+
 function rawRun(argv: string[], opts: { cwd: string; env?: Record<string, string>; onData(d: string): void }): ProcessHandle {
   const child: ChildProcess = spawn(argv[0], argv.slice(1), {
     cwd: opts.cwd,
@@ -28,16 +34,22 @@ function rawRun(argv: string[], opts: { cwd: string; env?: Record<string, string
   child.stderr?.on("data", (d) => opts.onData(String(d)));
   let settled = false;
   const done = new Promise<{ code: number; cause?: string }>((res) => {
-    child.on("close", (code, signal) => {
+    const finish = (r: { code: number; cause?: string }): void => {
       if (settled) return;
       settled = true;
-      res(code !== null ? { code } : signal ? { code: -1, cause: `killed by signal ${signal}` } : { code: -1 });
+      res(r);
+    };
+    // `close` waits for the pipes to drain; a backgrounded grandchild can hold them open, so `exit` arms a grace timer.
+    child.on("exit", (code, signal) => {
+      const r = exitResult(code, signal);
+      const t = setTimeout(() => finish(r), CLOSE_GRACE_MS);
+      child.once("close", () => clearTimeout(t));
     });
+    child.on("close", (code, signal) => finish(exitResult(code, signal)));
     child.on("error", (e) => {
       if (settled) return;
-      settled = true;
       opts.onData(`cannot start ${argv[0]}: ${e.message}\n`);
-      res({ code: -1, cause: `cannot start ${argv[0]}: ${e.message}` });
+      finish({ code: -1, cause: `cannot start ${argv[0]}: ${e.message}` });
     });
   });
   return {

@@ -93,9 +93,19 @@ describe("procRun output tail", () => {
     expect(out.length).toBe(200000);
   });
 
+  it("resolves within the grace period when a backgrounded grandchild holds the pipes", async () => {
+    let out = "";
+    const proc = procRun(["/bin/sh", "-c", "sleep 30 & echo hi"], { cwd: "/", onData: (d) => (out += d) });
+    const r = await proc.done;
+    expect(r.code).toBe(0);
+    expect(out).toContain("hi");
+    await proc.killTree();
+  }, 8000);
+
   it("killTree kills a detached child and its group", async () => {
-    const proc = procRun([process.execPath, "-e", "setInterval(()=>{},1000)"], { cwd: "/", onData: () => {} });
-    await new Promise((r) => setTimeout(r, 400));
+    let out = "";
+    const proc = procRun([process.execPath, "-e", "console.log('up');setInterval(()=>{},1000)"], { cwd: "/", onData: (d) => (out += d) });
+    await new Promise<void>((r) => { const t = setInterval(() => { if (out.includes("up")) { clearInterval(t); r(); } }, 20); });
     await proc.killTree();
     expect((await proc.done).cause).toContain("SIGKILL");
   });
