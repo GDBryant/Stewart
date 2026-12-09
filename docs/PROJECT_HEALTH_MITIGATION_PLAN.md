@@ -342,3 +342,7 @@ The plan was interrogated read-only by Claude Opus (Claude Code, `--permission-m
 | **M-E'** | 7E with corrected citations + `pnpm test:scripts` in gates |
 
 **Top-5 most damaging weaknesses (Opus):** (1) H1 — the glob bug is real and opposite to the plan's analysis; the planned test would lock it in; (2) M3 would leak the Atlassian token to the webview; (3) M2's premises are false and the change breaks tests + picker; (4) M6's post-write re-hash is useless after a crash and both hosts' `writeBinary` are non-atomic; (5) the "everything re-verified" claim was false and the two highest-severity live hazards (H1, H2) were missed — `kill(0)` can kill the extension host, and `exit`-not-`close` loses command output tails.
+
+## 12. Build status (2026-12-09)
+
+Built (commits 68655d6, 93454f6; all gates green incl. gradle test/kover; `-Pe2e` not run — needs display): H2, H1, M3, M5, M6, 7A (skipped `sep`/`unknown` branch — reachable; kept `running()`, `baseUrl.confluence`), 7C (`sidecar/host.ts` disposer after ProcessRegistry reader-join, `rpc.close()` clears handlers), 7F (`migrate`→`addDefaultVersion`, stale comments, JSDoc). Rejected/no-op: M2, M4, M1-T. Deferred: 7B. **Not yet built:** 7D (per-site logging), 7E (dedup), remaining 7F atlassian comment reconcile.
