@@ -61,7 +61,7 @@ button[aria-busy="true"] { cursor: progress; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.deny { border-color: #c335; color: #c33; }
 .composer { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #8884; }
-.composer textarea { flex: 1; resize: none; min-height: 38px; max-height: 140px; font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--st-border); background: var(--st-input-bg); color: var(--st-input-fg); }
+.composer textarea { flex: 1; resize: none; overflow-y: auto; min-height: 38px; max-height: calc(10 * 1.5em + 12px); font: inherit; line-height: 1.5; padding: 6px; border-radius: 6px; border: 1px solid var(--st-border); background: var(--st-input-bg); color: var(--st-input-fg); }
 .send { background: var(--st-accent); color: var(--st-accent-fg); border-color: transparent; }
 .stop { border-color: #c335; color: #c33; }
 .settings { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 6px; }

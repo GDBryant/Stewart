@@ -69,6 +69,26 @@ describe("composer draft across view switches", () => {
   });
 });
 
+describe("composer auto-grow", () => {
+  it("grows with the line count and caps at 10 rows", () => {
+    mk();
+    const el = ta();
+    expect(el.rows).toBe(2);
+    fireEvent.input(el, { target: { value: "l1\nl2\nl3" } });
+    expect(ta().rows).toBe(3);
+    fireEvent.input(el, { target: { value: Array.from({ length: 15 }, (_, i) => `line ${i + 1}`).join("\n") } });
+    expect(ta().rows).toBe(10);
+  });
+
+  it("shrinks back when lines are deleted", () => {
+    mk();
+    fireEvent.input(ta(), { target: { value: "a\nb\nc\nd" } });
+    expect(ta().rows).toBe(4);
+    fireEvent.input(ta(), { target: { value: "a" } });
+    expect(ta().rows).toBe(2);
+  });
+});
+
 describe("store draft", () => {
   it("setDraft updates state and send clears it", () => {
     const { bridge, store } = mk();

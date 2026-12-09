@@ -5,6 +5,9 @@ import { SlashMenu } from "./SlashMenu.js";
 import type { Store } from "./state.js";
 import type { OutboxItem } from "./stateTypes.js";
 
+/** Max visible rows for the composer; taller content scrolls inside. */
+const MAX_ROWS = 10;
+
 const SIGNATURES: [string, number[]][] = [
   ["image/png", [0x89, 0x50, 0x4e, 0x47]],
   ["image/jpeg", [0xff, 0xd8, 0xff]],
@@ -210,8 +213,11 @@ function ComposerTextarea({ draft, busy, onDraft, onAttach, onKey, onBlur }: {
     const files = clipboardFiles(e.clipboardData);
     if (files.length) onAttach(files);
   };
+  // Grow with the content, capped at MAX_ROWS; the CSS max-height + overflow is the backstop.
+  const rows = Math.min(MAX_ROWS, Math.max(2, draft.split("\n").length));
   return (
     <textarea
+      rows={rows}
       value={draft}
       placeholder={busy ? "Guide this run…" : "Ask Stewart"}
       aria-describedby={busy ? "composer-hint" : undefined}
