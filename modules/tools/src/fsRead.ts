@@ -1,53 +1,9 @@
-import type { Json, ToolSpec } from "@stewart/kernel";
+import { globToRegex, type Json, type ToolSpec } from "@stewart/kernel";
 import { isSourceFile } from "@stewart/code-health";
 import { MAX_FILE_BYTES, MAX_FIND_RESULTS, type ProjectPaths } from "./projectPaths.js";
 import { arg, optBool, optInt, schema, str, int, bool, ProjectTool } from "./toolBase.js";
 import type { ToolExecCtx } from "./types.js";
 import { contentLines, isBinary, projectFileText } from "./textScan.js";
-
-function globStar(glob: string, i: number): { re: string; next: number } {
-  if (glob[i + 1] === "*") {
-    if (glob[i + 2] === "/") return { re: "(?:[^/]+/)*", next: i + 3 };
-    return { re: ".*", next: i + 2 };
-  }
-  return { re: "[^/]*", next: i + 1 };
-}
-
-function globClass(glob: string, i: number): { re: string; next: number } {
-  const j = glob.indexOf("]", i + 1);
-  if (j === -1) throw new Error("invalid glob: unterminated [");
-  return { re: glob.slice(i, j + 1), next: j + 1 };
-}
-
-function globBrace(glob: string, i: number): { re: string; next: number } {
-  const j = glob.indexOf("}", i + 1);
-  if (j === -1) throw new Error("invalid glob: unterminated {");
-  const alts = glob.slice(i + 1, j).split(",").map((a) => a.replace(/[.+^$()|\\]/g, "\\$&"));
-  return { re: `(?:${alts.join("|")})`, next: j + 1 };
-}
-
-function globLiteral(glob: string, i: number): { re: string; next: number } {
-  return { re: glob[i].replace(/[.+^$()|\\]/g, "\\$&"), next: i + 1 };
-}
-
-const GLOB_ATOMS: Record<string, (glob: string, i: number) => { re: string; next: number }> = {
-  "*": globStar,
-  "?": (_glob, i) => ({ re: "[^/]", next: i + 1 }),
-  "[": globClass,
-  "{": globBrace,
-};
-
-function globToRegex(glob: string): RegExp {
-  let re = "";
-  let i = 0;
-  while (i < glob.length) {
-    const h = GLOB_ATOMS[glob[i]] ?? ((_g: string, j: number) => globLiteral(_g, j));
-    const r = h(glob, i);
-    re += r.re;
-    i = r.next;
-  }
-  return new RegExp(`^${re}$`);
-}
 
 export class ReadFile extends ProjectTool {
   spec: ToolSpec = {

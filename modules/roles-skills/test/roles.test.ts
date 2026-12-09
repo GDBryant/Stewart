@@ -85,3 +85,12 @@ describe("default review/audit split", () => {
     expect(items.find((r) => r.id === "auditor")?.skills).toEqual(["code-health"]);
   });
 });
+
+describe("matchGlob malformed patterns", () => {
+  it("returns false instead of throwing", () => {
+    expect(matchGlob("src/[", "src/a")).toBe(false);
+  });
+  it("supports braces", () => {
+    expect(matchGlob("src/*.{ts,js}", "src/a.js")).toBe(true);
+  });
+});

@@ -23,6 +23,7 @@
   },
   "dependencies": {
     "@stewart/config": "workspace:*",
+    "@stewart/kernel": "workspace:*",
     "@stewart/models": "workspace:*",
     "yaml": "2.8.1"
   }

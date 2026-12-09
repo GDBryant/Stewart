@@ -366,6 +366,9 @@ importers:
       '@stewart/config':
         specifier: workspace:*
         version: link:../config
+      '@stewart/kernel':
+        specifier: workspace:*
+        version: link:../kernel
       '@stewart/models':
         specifier: workspace:*
         version: link:../models

@@ -1,24 +1,15 @@
+import { globToRegex } from "@stewart/kernel";
 import type { AgentDef, ChannelDef, RoleDef } from "@stewart/config";
 import { chainErrors } from "./chain.js";
 
 /** Glob match: `**` crosses directories (`**\/` also matches zero directories), `*` and `?` stay within a segment. */
 export function matchGlob(pattern: string, path: string): boolean {
   const p = path.replace(/\\/g, "/").replace(/^\.?\//, "");
-  return globToRegex(pattern).test(p);
-}
-
-const DEEP_DIR = "\u0000"; // placeholder for `**/` while `*` and `?` are translated
-
-function globToRegex(pattern: string): RegExp {
-  const esc = pattern.replace(/\\/g, "/").replace(/[.+^${}()|[\]]/g, "\\$&");
-  const body = esc
-    .replace(/\*\*\//g, DEEP_DIR)
-    .split("**")
-    .map((seg) => seg.replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]"))
-    .join(".*")
-    .split(DEEP_DIR)
-    .join("(?:.*/)?");
-  return new RegExp("^" + body + "$");
+  try {
+    return globToRegex(pattern.replace(/\\/g, "/")).test(p);
+  } catch {
+    return false; // malformed pattern (unterminated [ or {) matches nothing
+  }
 }
 
 /**
