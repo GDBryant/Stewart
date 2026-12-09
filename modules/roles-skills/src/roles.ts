@@ -1,16 +1,6 @@
-import { globToRegex } from "@stewart/kernel";
+import { globError } from "@stewart/kernel";
 import type { AgentDef, ChannelDef, RoleDef } from "@stewart/config";
 import { chainErrors } from "./chain.js";
-
-/** Glob match: `**` crosses directories (`**\/` also matches zero directories), `*` and `?` stay within a segment. */
-export function matchGlob(pattern: string, path: string): boolean {
-  const p = path.replace(/\\/g, "/").replace(/^\.?\//, "");
-  try {
-    return globToRegex(pattern.replace(/\\/g, "/")).test(p);
-  } catch {
-    return false; // malformed pattern (unterminated [ or {) matches nothing
-  }
-}
 
 /**
  * Configuration errors for roles: an enabled role may leave `agent` unset
@@ -24,6 +14,13 @@ function roleAgentErrors(r: RoleDef, byId: Map<string, AgentDef>): string[] {
   return [];
 }
 
+function writePathErrors(r: RoleDef): string[] {
+  return r.writePaths.flatMap((g) => {
+    const e = globError(g.replace(/\\/g, "/"));
+    return e ? [`role ${r.id}: invalid writePaths pattern '${g}' (${e}); it matches nothing`] : [];
+  });
+}
+
 export function validateRoles(roles: RoleDef[], agents: AgentDef[], channels: ChannelDef[]): string[] {
   const errors: string[] = [];
   const byId = new Map(agents.map((a) => [a.id, a]));
@@ -31,6 +28,7 @@ export function validateRoles(roles: RoleDef[], agents: AgentDef[], channels: Ch
   for (const r of enabled) {
     errors.push(...roleAgentErrors(r, byId));
     errors.push(...chainErrors(r, agents, channels));
+    errors.push(...writePathErrors(r));
   }
   return errors;
 }

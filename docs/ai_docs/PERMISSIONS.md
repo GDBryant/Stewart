@@ -83,6 +83,9 @@ Application-level `stewart-permissions.xml` maps `project.locationHash` → path
 
 Legacy: on first load an old AIJB `aijb-permissions.xml` is migrated once into `stewart-permissions.xml` (old file kept); see `docs/archived_v1/RENAME_PLAN.md`.
 
+## Role `writePaths` globs
+A role with a non-empty `writePaths` may write only matching project-relative paths (`tools/policy.ts` → kernel `matchGlob`). Syntax: `*`/`?` stay within a segment, `**` crosses directories, `**/` also matches zero directories (`**/*.md` covers a root `README.md`), `[abc]`/`[!abc]` classes (never match `/`), `{a,b}` alternation (alternatives are globs; no nesting). `[` and `{` are operators, not literals — a path like `app/[slug]/**` needs `app/?slug?/**`. A malformed pattern matches nothing (fail closed) and `validateRoles` reports it as a config error. User-authored roles are not migrated.
+
 ## Scratch auto-approval
 
 - `WriteFile` and `EditFile` strictly inside the current run's registered scratch task dir (`.stewart/scratch/<runId>/task-<m>-<t>/`) are auto-approved. Registration lasts from split start until the task finishes.

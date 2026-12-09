@@ -1,6 +1,6 @@
+import { matchGlob } from "@stewart/kernel";
 import type { RoleDef } from "@stewart/config";
 import type { ToolPreview } from "@stewart/permissions";
-import { matchGlob } from "@stewart/roles-skills";
 import { deniedDirReason } from "./projectPaths.js";
 import { splitShellPrograms } from "@stewart/permissions";
 

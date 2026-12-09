@@ -1,6 +1,6 @@
 // Public surface of @stewart/roles-skills. Only this file is importable from outside.
 export {
-  matchGlob, validateRoles,
+  validateRoles,
 } from "./roles.js";
 export { DEFAULT_MIN_CONTEXT, roleNeeds, roleChainIds, effectiveEffort, eligibleChain, chainErrors, agentContext, agentRefusal, divertTarget } from "./chain.js";
 export {

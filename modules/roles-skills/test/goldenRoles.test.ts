@@ -3,7 +3,7 @@ import { parse } from "yaml";
 import { rolesFile } from "@stewart/config";
 import { DEFAULT_ROLES_YAML } from "../src/defaults/roles.js";
 import { DEFAULT_SKILLS } from "../src/defaults/skills.js";
-import { matchGlob } from "../src/api.js";
+import { matchGlob } from "@stewart/kernel";
 
 const roles = () => rolesFile.parse(parse(DEFAULT_ROLES_YAML)).items;
 const byId = (id: string) => roles().find((r) => r.id === id)!;

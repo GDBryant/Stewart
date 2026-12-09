@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchGlob, validateRoles } from "../src/api.js";
+import { validateRoles } from "../src/api.js";
 import { DEFAULT_ROLES_YAML } from "../src/defaults/roles.js";
 import { rolesFile } from "@stewart/config";
 import { parse } from "yaml";
@@ -7,37 +7,6 @@ import type { RoleDef } from "@stewart/config";
 
 const role = (over: Partial<RoleDef> = {}): RoleDef => ({
   id: "r", enabled: true, skills: [], tools: [], writePaths: [], turnBudget: 25, distinctFrom: [], ...over,
-});
-
-describe("matchGlob", () => {
-  it("matches ** across directories and * within a segment", () => {
-    expect(matchGlob("docs/**", "docs/a/b/c.md")).toBe(true);
-    expect(matchGlob("docs/**", "src/a.md")).toBe(false);
-    expect(matchGlob("*.md", "README.md")).toBe(true);
-    expect(matchGlob("*.md", "docs/README.md")).toBe(false);
-    expect(matchGlob("CHANGELOG*", "CHANGELOG.md")).toBe(true);
-    expect(matchGlob("assets/*.svg", "assets/x.svg")).toBe(true);
-    expect(matchGlob("assets/*.svg", "assets/a/b.svg")).toBe(false);
-  });
-
-  it("`**/` also matches zero directories (root-level files)", () => {
-    expect(matchGlob("**/*.md", "README.md")).toBe(true);
-    expect(matchGlob("**/*.md", "a/b/foo.md")).toBe(true);
-    expect(matchGlob("**/test/**", "test/a.ts")).toBe(true);
-    expect(matchGlob("**/test/**", "src/test/a.ts")).toBe(true);
-    expect(matchGlob("**/*.test.ts", "a.test.ts")).toBe(true);
-    expect(matchGlob("**/test_*", "test_x.py")).toBe(true);
-    expect(matchGlob("**/x.ts", "x.ts")).toBe(true);
-    expect(matchGlob("**/x.ts", "a/x.ts")).toBe(true);
-  });
-
-  it("`**/` does not over-match", () => {
-    expect(matchGlob("**/*.md", "foo/md")).toBe(false);
-    expect(matchGlob("**/*.md", "a.mdx")).toBe(false);
-    expect(matchGlob("**/x.ts", "ax.ts")).toBe(false);
-    expect(matchGlob("**/test/**", "attest/a.ts")).toBe(false);
-    expect(matchGlob("*.md", "a/b.md")).toBe(false);
-  });
 });
 
 describe("validateRoles", () => {
@@ -86,11 +55,13 @@ describe("default review/audit split", () => {
   });
 });
 
-describe("matchGlob malformed patterns", () => {
-  it("returns false instead of throwing", () => {
-    expect(matchGlob("src/[", "src/a")).toBe(false);
+describe("validateRoles writePaths", () => {
+  it("reports an uncompilable pattern; valid ones pass", () => {
+    const errs = validateRoles([role({ writePaths: ["docs/**", "src/["] })], [], []);
+    expect(errs.some((e) => e.includes("invalid writePaths pattern 'src/['"))).toBe(true);
+    expect(validateRoles([role({ writePaths: ["docs/**", "src/*.{ts,js}"] })], [], [])).toEqual([]);
   });
-  it("supports braces", () => {
-    expect(matchGlob("src/*.{ts,js}", "src/a.js")).toBe(true);
+  it("ignores disabled roles", () => {
+    expect(validateRoles([role({ enabled: false, writePaths: ["["] })], [], [])).toEqual([]);
   });
 });
